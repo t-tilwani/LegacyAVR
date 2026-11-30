@@ -261,6 +261,12 @@ their sum.
 
   For the automatic setting (5 ms period) that is 1536 + 14.5 ms instead of 1536 + 22.5 ms; for
   20 ms it is 1536 + 20 ms instead of 1536 + 30 ms.
+
+  **v1.7.0:** a fixed setting is used as chosen, even below the floor (`margin = setting ? setting :
+  floor`, `queueSizing` in `ProcessingCore`), and fixed choices start at 1 ms (`SET_BUFFER_MS` and
+  `buffer_ms` accept 0 or 1..200). Below the floor the output can run dry, so the dashboard marks
+  choices under 15 ms "may crackle" and shows a warning whenever telemetry reports `LatMarginMs <
+  LatFloorMs` with a fixed setting. The underrun guard is unchanged.
 * **The settings no longer promise what they cannot do.** The buffer list is now *Automatic (lowest
   safe margin)*, 15, 20, 30, 50, 80 ms, and the dashboard shows the margin actually used, the floor
   and the expected total. The old 6/10 ms choices could only ever mean "the floor".
@@ -354,10 +360,14 @@ stateDiagram-v2
 | PCM 7.1 | discrete fold-down: SL' = 0.707·(SL + BL), SR' = 0.707·(SR + BR) | DD 5.1 |
 | IEC 61937 AC-3 / DTS | bypass all DSP, forward words bit-exact; renderer re-opened with the matching sub-format if needed (750 ms hysteresis) | original bitstream |
 
-Up to four encoder instances are opened up front, so switching between them never allocates: 2.0,
+Up to five encoder instances are opened up front, so switching between them never allocates: 2.0,
 the main 5.1 (5.0 only without a subwoofer when the input format has no LFE), - v1.5.0, AC-3 / E-AC-3
-only - 3.1 (3.0 without a subwoofer) for the stereo → 3.x upmix, and - v1.6.0, without a subwoofer -
-5.0 (`enc5_`) for the stereo 5.0 upmix and the experimental fold. FFmpeg's DTS encoder accepts only mono, stereo, 2/2, 5.0 and 5.1,
+only - 3.0 (`enc3_`) and, v1.7.0, with a subwoofer, 3.1 (`enc31_`) for the stereo → 3.x upmix, and 5.0
+(`enc5_`, v1.7.0: whenever the main encoder is 6-channel) for the stereo 5.0 upmix and the experimental fold.
+**Upmix LFE switch (v1.7.0).** `LiveParams::upmixLfe` (config `upmix_lfe`, `SET_UPMIX_LFE`, live, default
+on): when off, the Dynamic upmix's LFE is zeroed and the block goes to `enc3_` / `enc5_` (3.0 / 5.0) even with a
+subwoofer, as long as no LFE is generated; multichannel sources are not affected. Because every encoder is
+already open, toggling it never re-opens the output. `LfeStatus::UpmixOff` (8) reports it. FFmpeg's DTS encoder accepts only mono, stereo, 2/2, 5.0 and 5.1,
 so with DTS the 3.x upmix stays in the 5.x stream and `processingText` says "in a 5.x stream, surrounds
 silent". 7.0 / 7.1 cannot be sent: the bus and every encoder stop at 5.1, so 7.x is folded to 5.x and
 labelled as a fold-down (DD+ 7.1 encoding is being investigated but is not currently available; the 7.1
@@ -383,6 +393,13 @@ installs and after every upgrade. The settings they guard (`lfe_gen`, `lfe_fold`
 are loaded and saved unchanged and simply not honoured while a gate is off. Profiles never carry the gates.
 The upmixer's own LFE (Dynamic 3.1 / 5.1 with a subwoofer) is part of the selected upmix mode, not
 "generation", and is not gated.
+
+**Tone, speaker delay (v1.7.0).** `BassManager` adds Mid (RBJ peaking, 1 kHz, Q 0.7) and Treble (RBJ high
+shelf, 8 kHz) to the bass shelf, each ±12 dB with the same per-block glide; all three glide to 0 dB while
+Custom EQ is on (config `mid_db`, `treble_db`; `SET_MID`, `SET_TREBLE`). `core/SpeakerDelay` delays each bus
+channel by 0-30 ms (`delay{c}_ms`, `SET_DELAY ch ms`) with a preallocated 4096-sample ring per channel, after
+the channel gains; a change crossfades over one block, so it is click-free and never allocates. The default
+upmix values changed to centre 0.40, dialogue 0.50, surround delay 0 ms, LFE level 0 dB (crossover 80 Hz).
 
 **Activation chime (v1.6.0).** `core/Chime` synthesises a 0.9 s two-note cue (880 Hz then 1318.5 Hz, 4 ms
 attack, exponential decay, −24 dBFS peak, fade to exact zero) once at `prepare()`; the DSP thread mixes it
@@ -486,6 +503,10 @@ SET_LFE_FOLD 1           -> OK / END            (v1.5; v1.6: no sub - fold sourc
 SET_EXP_LFE_GEN 1, SET_EXP_LFE_FOLD 1 -> OK / END (v1.6: experimental gates; saved, live, off after every upgrade)
 PLAY_CHIME               -> OK queued / END     (v1.6: activation chime; ERR <reason> when it cannot play)
 SET_LFE_GEN AUTO|ALWAYS|OFF, SET_GAMING AUTO|ON|OFF, SET_BASS -3   (v1.2: live)
+SET_MID 2, SET_TREBLE -1.5 -> OK / END          (v1.7: tone, -12..12 dB; live, glided)
+SET_UPMIX_LFE 0          -> OK / END            (v1.7: Dynamic upmix without its LFE -> 3.0 / 5.0; live)
+SET_DELAY 4 12.5         -> OK / END            (v1.7: speaker delay, channel 0-5, 0..30 ms; live, crossfaded)
+SET_BUFFER_MS 3          -> OK / END            (v1.7: 0 = automatic or 1..200, used as chosen)
 GAME_DETECTED 1 "game"   -> OK / END            (v1.2: dashboard heartbeat, expires after 6 s)
 SET_GAME_LFE 1           -> OK / END            (v1.3: force LFE generation while game mode is active; live)
 SET_LFE_RESET 30         -> OK 30 / END         (native-LFE latch silence interval; v1.4: whole seconds 1-300, else ERR)
@@ -574,7 +595,10 @@ boosts cannot clip; the safety limiter stays. Audition (`auditionChannel`) mutes
   wording and the legacy-config defaults. v1.6.0 adds: experimental gates off by default, after an upgrade
   and with saved values kept (config round trip and a file stamped by another version), generation only with
   the gate, source-LFE pass-through without a subwoofer, the optional fold (gated, 5.0, status wording) and the
-  required PCM 2.0 fold, and the chime (one cue per request, mute suppression, waveform level and silent end). A failed run now lists the failing tests by name at the
+  required PCM 2.0 fold, and the chime (one cue per request, mute suppression, waveform level and silent end).
+  v1.7.0 adds: shared defaults, the upmix LFE switch (5.1 → 5.0 and 3.1 → 3.0 live, multichannel sources
+  unaffected), fixed margins below the floor, Mid / Treble shapes and their Custom EQ hand-over, speaker delay
+  (one channel delayed, crossfaded changes, levels unchanged) and the new config keys and commands. A failed run now lists the failing tests by name at the
   end, and `build.ps1` repeats them in its error message.
 * `LegacyAVR.Tests.exe --latency`: per-margin latency table (section 6.2).
 * `LegacyAVR.Tests.exe --bench`: 60 s of audio per scenario, prints µs per 1536-frame block and
@@ -585,6 +609,10 @@ boosts cannot clip; the safety limiter stays. Audition (`auditionChannel`) mutes
   (parsing, ranges, rounding notes, last-valid-value on errors), EQ band copy (defaults, LFE limit, confirm,
   empty selection, other bands kept, shelf Q kept), experimental defaults and profiles, telemetry bits, tab
   order, Settings Guide controls, the README / installer / in-app 5.1 guidance and the version stamp.
+  v1.7.0 (`V17Tests.cs`): new defaults (engine and dashboard), profile fields and old profiles, 1 ms margin
+  options and the below-floor warning, speaker delay rounding, hotkey parsing / duplicates / off state,
+  profile cycling, update-check parsing, the EQ card, the upmix LFE switch position, the header logo and the
+  red LFE status.
 
 ---
 

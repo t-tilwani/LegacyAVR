@@ -16,6 +16,17 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool DestroyIcon(IntPtr hIcon);
 
+    // v1.7.0 global hotkeys (Services\GlobalHotkeys.cs)
+    internal const int WM_HOTKEY = 0x0312;
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool UnregisterHotKey(IntPtr hWnd, int id);
+
     /// <summary>Dark title bar + rounded corners (Windows 11). Fails silently on older builds.</summary>
     public static void ApplyDarkChrome(IntPtr hwnd)
     {

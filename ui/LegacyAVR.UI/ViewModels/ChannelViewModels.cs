@@ -85,6 +85,56 @@ public sealed class ChannelStripViewModel : ObservableObject
 }
 
 /// <summary>One channel meter (input endpoint channels, or the channels leaving the engine).</summary>
+/// <summary>
+/// v1.7.0: the delay of one speaker (time alignment), 0..30 ms in 0.1 ms steps. Sound travels about
+/// 0.343 m per ms, so the distance equivalent is shown next to the value.
+/// </summary>
+public sealed class SpeakerDelayViewModel : ObservableObject
+{
+    public const double MaxMs = 30.0;
+    public const double MetresPerMs = 0.343;
+    private readonly Action<SpeakerDelayViewModel> _changed;
+    private double _delayMs;
+
+    public SpeakerDelayViewModel(int index, string name, Action<SpeakerDelayViewModel> changed)
+    {
+        Index = index;
+        Name = name;
+        _changed = changed;
+    }
+
+    public int Index { get; }
+    public string Name { get; }
+    /// <summary>Reset-button key (MainViewModel.ResetCommand).</summary>
+    public string ResetKey => $"spkdelay{Index}";
+    /// <summary>True while the value comes from the engine / a profile (nothing is sent back).</summary>
+    internal bool Suppress { get; set; }
+
+    public static double Round(double ms) => double.IsFinite(ms) ? Math.Round(Math.Clamp(ms, 0, MaxMs) * 10) / 10 : 0;
+
+    public double DelayMs
+    {
+        get => _delayMs;
+        set
+        {
+            if (!Set(ref _delayMs, Round(value))) return;
+            OnPropertyChanged(nameof(DelayText));
+            OnPropertyChanged(nameof(DistanceText));
+            if (!Suppress) _changed(this);
+        }
+    }
+
+    public string DelayText => _delayMs.ToString("0.0", CultureInfo.InvariantCulture) + " ms";
+    public string DistanceText => _delayMs <= 0 ? "-" : "\u2248 " + (_delayMs * MetresPerMs).ToString("0.00", CultureInfo.InvariantCulture) + " m";
+
+    public void SetFromEngine(double ms)
+    {
+        Suppress = true;
+        DelayMs = ms;
+        Suppress = false;
+    }
+}
+
 public sealed class InputMeterViewModel : ObservableObject
 {
     private double _peakDb = -96, _rmsDb = -96;

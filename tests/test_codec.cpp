@@ -550,7 +550,9 @@ TEST(Pipeline, PcmDirectFallsBackCleanlyInSharedMode) {
 // smaller queue must not cost underruns or rescue blocks.
 TEST(Pipeline, LatencyMatchesReportedStages) {
     struct Case { uint32_t bufferMs; uint32_t period; };
-    for (const Case c : {Case{0, 240}, Case{15, 360}, Case{20, 480}}) {
+    // v1.7.0: fixed margins below the floor are honoured, so the cases stay above it here
+    // (floor with a 7.5 ms period = 10 + 3.75 + 2 ms = 15.75 ms; was Case{15, 360}).
+    for (const Case c : {Case{0, 240}, Case{18, 360}, Case{20, 480}}) {
         const auto r = avrsim::measurePipelineLatency(c.bufferMs, c.period, 20.0);
         std::printf("         margin %2u ms, period %4.1f ms: measured %.1f ms (%.1f..%.1f), reported %.1f ms, "
                     "target %.1f ms (floor %.1f)\n",
@@ -569,6 +571,18 @@ TEST(Pipeline, LatencyMatchesReportedStages) {
         CHECK(r.targetMs < oldTargetMs);
         CHECK(r.marginMs >= r.floorMs);
     }
+}
+
+TEST(Latency, FixedMarginBelowTheFloorIsHonoured) {
+    // v1.7.0: 1 ms really is 1 ms (it was raised to the floor before); automatic = the floor.
+    const auto autoQ = queueSizing(0, 480, 480);
+    const auto one = queueSizing(1, 480, 480);
+    CHECK_EQ(autoQ.floorFrames, 480u + 240u + 96u);
+    CHECK_EQ(autoQ.marginFrames, autoQ.floorFrames);
+    CHECK_EQ(one.floorFrames, autoQ.floorFrames);
+    CHECK_EQ(one.marginFrames, 48u);
+    CHECK_EQ(one.targetFrames, uint32_t(kBlockFrames) + 48u);
+    CHECK_EQ(queueSizing(30, 480, 480).marginFrames, 1440u);
 }
 
 TEST(Pipeline, LatencySurvivesClockDrift) {
@@ -1503,4 +1517,87 @@ TEST(Eq, AuditionSolosTemporarilyWithoutTouchingMutes) {
     rig.params.auditionChannel = -1;
     rig.run(1500, 0b11);
     CHECK(rig.outRmsDb(FL) > -30.0f);
+}
+
+// ============================================================================ v1.7.0
+
+TEST(UpmixLfe, SwitchingItOffSendsFiveZeroLiveWithASubwoofer) {
+    FeatureRig rig;
+    rig.params.upmixMode = static_cast<uint32_t>(UpmixMode::Upmix51);
+    CHECK(rig.configure(true));
+    CHECK(rig.core.encoderFiveOpen());                        // v1.7.0: the 5.0 encoder is there with a sub too
+    rig.run(1500, 0b01, 0b11);                                // stereo with bass on both sides
+    CHECK_EQ(rig.core.stats.encoderChannels.load(), 6u);     // default: the upmix creates an LFE (5.1)
+    const float lfeOn = rig.outRmsDb(LFE);
+    CHECK(lfeOn > -60.0f);
+    CHECK(lfeStatusOf(rig) == LfeStatus::Upmixed);
+    rig.params.upmixLfe = false;                              // live, no re-configure
+    rig.run(2000, 0b01, 0b11);
+    CHECK_EQ(rig.core.stats.encoderChannels.load(), 5u);     // real 5.0
+    CHECK(rig.outRmsDb(LFE) < lfeOn - 20.0f);                // (300 ms meter: decaying, not instant)
+    CHECK(rig.outRmsDb(SL) > -60.0f);                        // still a 5.x upmix
+    CHECK(lfeStatusOf(rig) == LfeStatus::UpmixOff);
+    CHECK(!rig.core.stats.lfeFolded.load());                 // nothing was folded (v1.7.0 fix)
+    rig.params.upmixLfe = true;
+    rig.run(1000, 0b01, 0b11);
+    CHECK_EQ(rig.core.stats.encoderChannels.load(), 6u);
+    CHECK(lfeStatusOf(rig) == LfeStatus::Upmixed);
+}
+
+TEST(UpmixLfe, ThreeOneBecomesThreeZero) {
+    FeatureRig rig;
+    rig.params.upmixMode = static_cast<uint32_t>(UpmixMode::Upmix31);
+    CHECK(rig.configure(true));
+    CHECK_EQ(rig.core.encoderThreeChannels(), 4);
+    CHECK(rig.core.encoderThreeZeroOpen());
+    rig.run(1500, 0b01, 0b11);
+    CHECK_EQ(rig.core.stats.encoderChannels.load(), 4u);     // 3.1
+    const float lfeOn = rig.outRmsDb(LFE);
+    rig.params.upmixLfe = false;
+    rig.run(2000, 0b01, 0b11);
+    CHECK_EQ(rig.core.stats.encoderChannels.load(), 3u);     // 3.0
+    CHECK(rig.outRmsDb(LFE) < lfeOn - 20.0f);
+}
+
+TEST(UpmixLfe, MultichannelSourcesAreNotAffected) {
+    // The switch belongs to the stereo upmix: a 5.1 source keeps its own LFE.
+    FeatureRig rig;
+    rig.params.upmixMode = static_cast<uint32_t>(UpmixMode::Upmix51);
+    rig.params.upmixLfe = false;
+    CHECK(rig.configure(true));
+    rig.run(2000, 0b11000111, 0b1000);
+    CHECK_EQ(rig.core.stats.encoderChannels.load(), 6u);
+    CHECK(lfeStatusOf(rig) == LfeStatus::Source);
+    CHECK(rig.outRmsDb(LFE) > -30.0f);
+}
+
+TEST(Tone, MidAndTrebleAreReplacedByCustomEq) {
+    // 1 kHz on a discrete 5.1 source: +6 dB mid lifts it; Custom EQ on glides the mid back to 0.
+    FeatureRig flat, mid;
+    flat.params.upmixMode = mid.params.upmixMode = static_cast<uint32_t>(UpmixMode::Passthrough);
+    mid.params.midDb = 6.0f;
+    CHECK(flat.configure(true));
+    CHECK(mid.configure(true));
+    flat.run(1500, 0b11000111);
+    mid.run(1500, 0b11000111);
+    CHECK(mid.outRmsDb(FL) > flat.outRmsDb(FL) + 4.5f);
+    mid.params.eqEnabled = true;                              // Custom EQ replaces bass / mid / treble
+    mid.run(1500, 0b11000111);
+    CHECK(std::fabs(mid.outRmsDb(FL) - flat.outRmsDb(FL)) < 0.5f);
+}
+
+TEST(SpeakerDelay, AppliesToTheCoreOutputWithoutChangingLevels) {
+    FeatureRig plain, delayed;
+    plain.params.upmixMode = delayed.params.upmixMode = static_cast<uint32_t>(UpmixMode::Passthrough);
+    delayed.params.delayMs[FL] = 12.0f;
+    delayed.params.delayMs[SL] = 30.0f;
+    CHECK(plain.configure(true));
+    CHECK(delayed.configure(true));
+    plain.run(1500, 0b11000111);
+    delayed.run(1500, 0b11000111);
+    CHECK_EQ(delayed.core.speakerDelay().currentSamples(FL), 576u);
+    CHECK_EQ(delayed.core.speakerDelay().currentSamples(SL), 1440u);
+    CHECK_EQ(delayed.core.speakerDelay().currentSamples(FR), 0u);
+    CHECK(std::fabs(delayed.outRmsDb(FL) - plain.outRmsDb(FL)) < 0.3f);   // a delay, not a level change
+    CHECK(std::fabs(delayed.outRmsDb(SL) - plain.outRmsDb(SL)) < 0.3f);
 }

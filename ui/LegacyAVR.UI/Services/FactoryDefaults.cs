@@ -12,13 +12,23 @@ public static class FactoryDefaults
     public const double MasterDb = 0.0;
     public const double GainDb = 0.0;
     public const double BassDb = 0.0;
-    public const double CentreLevel = 0.85;
+    // v1.7.0 new-install / reset defaults: centre steering 40 % (was 85 %), dialogue boost 50 %
+    // (60 %), surround delay 0 ms (12 ms), LFE level 0 dB (-10 dB). An existing engine.cfg keeps its values.
+    public const double CentreLevel = 0.40;
     public const double CentreFloor = 0.30;
-    public const double DialogBoost = 0.6;
+    public const double DialogBoost = 0.50;
     public const double SurroundLevel = 0.8;
-    public const double SurroundDelayMs = 12.0;
+    public const double SurroundDelayMs = 0.0;
     public const double LfeCrossoverHz = 80.0;
-    public const double LfeLevelDb = -10.0;
+    public const double LfeLevelDb = 0.0;
+    // v1.7.0
+    public const bool UpmixLfe = true;          // the Dynamic upmix creates an LFE (with a subwoofer)
+    public const double MidDb = 0.0;
+    public const double TrebleDb = 0.0;
+    public const double SpeakerDelayMs = 0.0;
+    public const double SpeakerDelayMaxMs = 30.0;
+    public const bool GlobalHotkeys = false;    // off unless the user switches them on
+    public const bool CheckUpdatesAtStartup = false;
 
     // v1.5.0 defaults for new installs and resets (an existing engine.cfg keeps its own values):
     // Game Mode off, "LFE generation while gaming" on, and - without a subwoofer - the source's

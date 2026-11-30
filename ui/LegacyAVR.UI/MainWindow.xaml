@@ -173,6 +173,8 @@
         <DataTemplate x:Key="HelpCtl.Buffer">
             <StackPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
                 <ComboBox ItemsSource="{Binding BufferOptions}" SelectedItem="{Binding SelectedBufferOption, Mode=TwoWay}" />
+                <TextBlock Text="{Binding MarginWarning}" Foreground="{StaticResource Warn}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                           Visibility="{Binding HasMarginWarning, Converter={StaticResource BoolToVis}}" />
                 <TextBlock Text="{Binding MarginText}" Style="{StaticResource Dim}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap" />
             </StackPanel>
         </DataTemplate>
@@ -419,6 +421,64 @@
             <Button DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}" HorizontalAlignment="Left"
                     Content="Open the VB-CABLE download page" Command="{Binding OpenVbCableCommand}" ToolTip="{x:Static vm:MainViewModel.VbCableUrl}" />
         </DataTemplate>
+        <!-- v1.7.0 Settings Guide controls -->
+        <DataTemplate x:Key="HelpCtl.Tone">
+            <Grid DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="70" /><ColumnDefinition Width="*" /><ColumnDefinition Width="64" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="30" /><RowDefinition Height="30" /><RowDefinition Height="30" /></Grid.RowDefinitions>
+                <TextBlock Text="Bass" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                <Slider Grid.Column="1" Minimum="-12" Maximum="12" SmallChange="0.5" LargeChange="3" Value="{Binding BassDb, Mode=TwoWay}" VerticalAlignment="Center"
+                        IsEnabled="{Binding IsBassEnabled}" ToolTip="{Binding BassDisabledText}" />
+                <TextBlock Grid.Column="2" Text="{Binding BassText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                <Button Grid.Column="3" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" CommandParameter="bass" />
+                <TextBlock Grid.Row="1" Text="Mid" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                <Slider Grid.Row="1" Grid.Column="1" Minimum="-12" Maximum="12" SmallChange="0.5" LargeChange="3" Value="{Binding MidDb, Mode=TwoWay}" VerticalAlignment="Center"
+                        IsEnabled="{Binding IsBassEnabled}" ToolTip="{Binding BassDisabledText}" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding MidText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                <Button Grid.Row="1" Grid.Column="3" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" CommandParameter="mid" />
+                <TextBlock Grid.Row="2" Text="Treble" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                <Slider Grid.Row="2" Grid.Column="1" Minimum="-12" Maximum="12" SmallChange="0.5" LargeChange="3" Value="{Binding TrebleDb, Mode=TwoWay}" VerticalAlignment="Center"
+                        IsEnabled="{Binding IsBassEnabled}" ToolTip="{Binding BassDisabledText}" />
+                <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding TrebleText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                <Button Grid.Row="2" Grid.Column="3" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" CommandParameter="treble" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="HelpCtl.UpmixLfe">
+            <StackPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
+                <CheckBox Content="LFE from the upmix (subwoofer channel)" IsChecked="{Binding UpmixLfe, Mode=TwoWay}" IsEnabled="{Binding DedicatedSub}" />
+                <TextBlock Text="{Binding LfeControlsNote}" Style="{StaticResource Dim}" FontSize="11" Margin="22,2,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="HelpCtl.SpeakerDelay">
+            <ItemsControl DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}" ItemsSource="{Binding SpeakerDelays}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Height="30">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /><ColumnDefinition Width="64" /><ColumnDefinition Width="64" /></Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Name}" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                            <Slider Grid.Column="1" Minimum="0" Maximum="30" SmallChange="0.1" LargeChange="1" Value="{Binding DelayMs, Mode=TwoWay}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{Binding DelayText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Text="{Binding DistanceText}" Style="{StaticResource Dim}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </DataTemplate>
+        <DataTemplate x:Key="HelpCtl.Hotkeys">
+            <StackPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
+                <CheckBox Content="Use global keyboard shortcuts" IsChecked="{Binding GlobalHotkeysEnabled, Mode=TwoWay}" />
+                <TextBlock Text="{Binding HotkeyStatus}" Style="{StaticResource Dim}" FontSize="11" Margin="22,2,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="HelpCtl.Updates">
+            <StackPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
+                <WrapPanel>
+                    <Button Content="Check for updates" Command="{Binding CheckUpdatesCommand}" Margin="0,0,8,6" />
+                    <CheckBox Content="Check when LegacyAVR starts" IsChecked="{Binding CheckUpdatesAtStartup, Mode=TwoWay}" VerticalAlignment="Center" />
+                </WrapPanel>
+                <TextBlock Text="{Binding UpdateStatus}" Style="{StaticResource Dim}" FontSize="11" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
         <DataTemplate x:Key="HelpCtl.Emergency">
             <WrapPanel DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
                 <Button Content="Emergency reset (stop and restart LegacyAVR)" Command="{Binding EmergencyRestartCommand}" Margin="0,0,8,6" />
@@ -507,8 +567,8 @@
                  plate, so neither colour is lost on the dark theme. Vector (BrandLogo), cropped to the
                  artwork and scaled uniformly: 38 px high (76 px wide) at any DPI. -->
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Border Background="#F4EFEF" CornerRadius="8" Padding="10,4" Margin="0,0,14,0" VerticalAlignment="Center"
-                        BorderBrush="{StaticResource Brand}" BorderThickness="0,0,0,2"
+                <!-- v1.7.0: a plain white block, no red edge -->
+                <Border Background="White" CornerRadius="8" Padding="10,4" Margin="0,0,14,0" VerticalAlignment="Center"
                         ToolTip="LegacyAVR" AutomationProperties.Name="LegacyAVR">
                     <Image Source="{x:Static svc:BrandLogo.LogoImage}" Height="38" Stretch="Uniform"
                            RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True" />
@@ -785,8 +845,10 @@
                                               IsEnabled="{Binding IsBitrateEnabled}" />
                                     <TextBlock Text="Output mode" Style="{StaticResource Dim}" Margin="0,12,0,4" />
                                     <ComboBox ItemsSource="{Binding OutputModeOptions}" SelectedItem="{Binding SelectedOutputMode, Mode=TwoWay}" />
-                                    <TextBlock Text="Output safety margin (on top of what your devices need)" Style="{StaticResource Dim}" Margin="0,12,0,4" />
+                                    <TextBlock Text="Output safety margin" Style="{StaticResource Dim}" Margin="0,12,0,4" />
                                     <ComboBox ItemsSource="{Binding BufferOptions}" SelectedItem="{Binding SelectedBufferOption, Mode=TwoWay}" />
+                                    <TextBlock Text="{Binding MarginWarning}" Foreground="{StaticResource Warn}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                               Visibility="{Binding HasMarginWarning, Converter={StaticResource BoolToVis}}" />
                                     <TextBlock Text="{Binding MarginText}" Style="{StaticResource Dim}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap" />
                                     <TextBlock Text="LATENCY BY STAGE" Style="{StaticResource Caption}" Margin="0,12,0,4" />
                                     <TextBlock Text="{Binding LatencyBreakdown}" Style="{StaticResource Mono}" FontSize="11" Foreground="{StaticResource Text}" />
@@ -836,7 +898,7 @@
                                     <TextBlock Text="{Binding PcmSwitchText}" Foreground="{StaticResource AccentText}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,4"
                                                Visibility="{Binding HasPcmSwitchText, Converter={StaticResource BoolToVis}}" />
                                     <TextBlock Style="{StaticResource Dim}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"
-                                               Text="Upmix sliders keep their values in every mode, so switching to Lossless PCM and back restores your upmix exactly. The first five only affect the two Dynamic upmix modes." />
+                                               Text="Upmix sliders keep their values in every mode, so switching to Lossless PCM and back restores your upmix exactly. The first five only affect the two Dynamic upmix modes; the LFE switch and sliders below set the upmix's subwoofer channel." />
                                     <TextBlock Text="No subwoofer: the Dynamic modes are 3.0 / 5.0 (no LFE channel is created)." Style="{StaticResource Dim}" FontSize="11"
                                                Margin="0,4,0,0" TextWrapping="Wrap" Visibility="{Binding IsNoSub, Converter={StaticResource BoolToVis}}" />
                                     <Grid Margin="0,10,0,0">
@@ -882,19 +944,25 @@
                                         <TextBlock Grid.Row="4" Grid.Column="2" Text="{Binding SurroundDelayMs, StringFormat={}{0:0} ms}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                         <Button Grid.Row="4" Grid.Column="3" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" CommandParameter="delay" />
 
-                                        <!-- LFE crossover / level: upmix LFE and LFE generation - both need a dedicated subwoofer (v1.5.0). -->
-                                        <TextBlock Grid.Row="5" Grid.ColumnSpan="4" Text="{Binding LfeControlsNote}" Style="{StaticResource Dim}" FontSize="11"
-                                                   Margin="0,6,0,2" TextWrapping="Wrap" />
+                                        <!-- LFE crossover / level: upmix LFE and LFE generation - both need a dedicated subwoofer (v1.5.0).
+                                             v1.7.0: the upmix's own LFE can be switched off (live) - the toggle sits above the two sliders. -->
+                                        <StackPanel Grid.Row="5" Grid.ColumnSpan="4" Margin="0,8,0,2">
+                                            <CheckBox Content="LFE from the upmix (subwoofer channel)" IsChecked="{Binding UpmixLfe, Mode=TwoWay}"
+                                                      IsEnabled="{Binding DedicatedSub}"
+                                                      ToolTip="On: the Dynamic upmix creates a subwoofer channel from the bass of the stereo mix (3.1 / 5.1). Off: it is sent as 3.0 / 5.0 and the AVR's bass management handles the bass. Changes apply at once, without a re-sync." />
+                                            <TextBlock Text="{Binding LfeControlsNote}" Style="{StaticResource Dim}" FontSize="11"
+                                                       Margin="22,2,0,0" TextWrapping="Wrap" />
+                                        </StackPanel>
 
                                         <TextBlock Grid.Row="6" Text="LFE crossover" Style="{StaticResource Dim}" VerticalAlignment="Center" />
                                         <Slider Grid.Row="6" Grid.Column="1" Minimum="40" Maximum="200" Value="{Binding LfeCrossoverHz, Mode=TwoWay}" VerticalAlignment="Center"
-                                                IsEnabled="{Binding DedicatedSub}" />
+                                                IsEnabled="{Binding IsLfeSliderEnabled}" />
                                         <TextBlock Grid.Row="6" Grid.Column="2" Text="{Binding LfeCrossoverHz, StringFormat={}{0:0} Hz}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                         <Button Grid.Row="6" Grid.Column="3" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" CommandParameter="lfeXover" />
 
                                         <TextBlock Grid.Row="7" Text="LFE level" Style="{StaticResource Dim}" VerticalAlignment="Center" />
                                         <Slider Grid.Row="7" Grid.Column="1" Minimum="-30" Maximum="6" Value="{Binding LfeLevelDb, Mode=TwoWay}" VerticalAlignment="Center"
-                                                IsEnabled="{Binding DedicatedSub}" />
+                                                IsEnabled="{Binding IsLfeSliderEnabled}" />
                                         <TextBlock Grid.Row="7" Grid.Column="2" Text="{Binding LfeLevelDb, StringFormat={}{0:0.0} dB}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                         <Button Grid.Row="7" Grid.Column="3" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" CommandParameter="lfeLevel" />
                                     </Grid>
@@ -914,7 +982,8 @@
                             <!-- v1.3.0: bass / subwoofer, LFE generation and Game Mode are separate cards -->
                             <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                                 <StackPanel>
-                                    <TextBlock Text="BASS, SUBWOOFER &amp; CUSTOM EQ" Style="{StaticResource Caption}" />
+                                    <!-- v1.7.0: renamed "EQ" (was "Bass, Subwoofer & Custom EQ"); Mid and Treble next to Bass -->
+                                    <TextBlock Text="EQ" Style="{StaticResource Caption}" />
                                     <Grid Margin="0,4,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="160" />
@@ -922,12 +991,31 @@
                                             <ColumnDefinition Width="64" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="34" /><RowDefinition Height="34" /><RowDefinition Height="34" />
+                                        </Grid.RowDefinitions>
                                         <TextBlock Text="Bass (all channels)" Style="{StaticResource Dim}" VerticalAlignment="Center" />
                                         <Slider Grid.Column="1" Minimum="-12" Maximum="12" SmallChange="0.5" LargeChange="3" Value="{Binding BassDb, Mode=TwoWay}"
                                                 VerticalAlignment="Center" IsEnabled="{Binding IsBassEnabled}"
                                                 ToolTip="Low shelf at 120 Hz on every channel, -12 to +12 dB. Unavailable while Custom EQ is on." />
                                         <TextBlock Grid.Column="2" Text="{Binding BassText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                         <Button Grid.Column="3" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" CommandParameter="bass"
+                                                IsEnabled="{Binding IsBassEnabled}" />
+
+                                        <TextBlock Grid.Row="1" Text="Mid (all channels)" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="1" Grid.Column="1" Minimum="-12" Maximum="12" SmallChange="0.5" LargeChange="3" Value="{Binding MidDb, Mode=TwoWay}"
+                                                VerticalAlignment="Center" IsEnabled="{Binding IsBassEnabled}"
+                                                ToolTip="Broad bell at 1 kHz (Q 0.7) on every channel, -12 to +12 dB: voices and instruments. Unavailable while Custom EQ is on." />
+                                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding MidText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        <Button Grid.Row="1" Grid.Column="3" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" CommandParameter="mid"
+                                                IsEnabled="{Binding IsBassEnabled}" />
+
+                                        <TextBlock Grid.Row="2" Text="Treble (all channels)" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                                        <Slider Grid.Row="2" Grid.Column="1" Minimum="-12" Maximum="12" SmallChange="0.5" LargeChange="3" Value="{Binding TrebleDb, Mode=TwoWay}"
+                                                VerticalAlignment="Center" IsEnabled="{Binding IsBassEnabled}"
+                                                ToolTip="High shelf at 8 kHz on every channel, -12 to +12 dB: detail, cymbals, sibilance. Unavailable while Custom EQ is on." />
+                                        <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding TrebleText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        <Button Grid.Row="2" Grid.Column="3" Style="{StaticResource ResetButton}" Command="{Binding ResetCommand}" CommandParameter="treble"
                                                 IsEnabled="{Binding IsBassEnabled}" />
                                     </Grid>
                                     <TextBlock Text="{Binding BassDisabledText}" Foreground="{StaticResource Warn}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"
@@ -937,7 +1025,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <CheckBox Content="Custom EQ (per-channel, replaces Bass)" IsChecked="{Binding EqEnabled, Mode=TwoWay}" VerticalAlignment="Center" />
+                                        <CheckBox Content="Custom EQ (per-channel, replaces Bass, Mid and Treble)" IsChecked="{Binding EqEnabled, Mode=TwoWay}" VerticalAlignment="Center" />
                                         <Button Grid.Column="1" Content="Edit EQ..." Style="{StaticResource SmallButton}" Command="{Binding OpenEqCommand}" CommandParameter="0"
                                                 ToolTip="Opens the EQ of the front left channel; switch channels inside the dialog, or use the EQ button of each mixer strip." />
                                     </Grid>
@@ -1004,6 +1092,39 @@
                                                   IsChecked="{Binding GameLfeGen, Mode=TwoWay}" IsEnabled="{Binding DedicatedSub}" />
                                         <TextBlock Style="{StaticResource Dim}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding GameLfeText}" />
                                     </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- v1.7.0: per-speaker delay (time alignment) -->
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                                <StackPanel>
+                                    <TextBlock Text="SPEAKER DELAY  (time alignment)" Style="{StaticResource Caption}" />
+                                    <TextBlock Style="{StaticResource Dim}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"
+                                               Text="Delays a speaker so sound from nearer speakers arrives together with the farthest one: about 1 ms for every 34 cm it is closer. Set your AVR's speaker distances first and use this only for what is left. Works on every PCM source (not on bit-exact passthrough of pre-encoded audio); changes are smooth, without a re-sync." />
+                                    <ItemsControl ItemsSource="{Binding SpeakerDelays}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Height="32">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="130" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="64" />
+                                                        <ColumnDefinition Width="64" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Name}" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                                                    <Slider Grid.Column="1" Minimum="0" Maximum="30" SmallChange="0.1" LargeChange="1"
+                                                            Value="{Binding DelayMs, Mode=TwoWay}" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding DelayText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding DistanceText}" Style="{StaticResource Dim}" FontSize="11"
+                                                               HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                    <Button Grid.Column="4" Style="{StaticResource ResetButton}"
+                                                            Command="{Binding DataContext.ResetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding ResetKey}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -1146,6 +1267,56 @@
                                     <Button Content="Play the chime now" Command="{Binding PlayChimeCommand}" Margin="0,0,8,0"
                                             ToolTip="Plays the chime once through the current output" />
                                 </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <!-- v1.7.0: global hotkeys (off by default) -->
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="GLOBAL HOTKEYS" Style="{StaticResource Caption}" />
+                                <CheckBox Content="Use global keyboard shortcuts (work in every program, also in full-screen games)"
+                                          IsChecked="{Binding GlobalHotkeysEnabled, Mode=TwoWay}" />
+                                <TextBlock Style="{StaticResource Dim}" FontSize="11" Margin="22,2,0,8" TextWrapping="Wrap"
+                                           Text="Off by default. Click a box and press the keys you want (Ctrl, Alt or Win plus a key); Backspace clears a box. A shortcut another program already uses is reported and not taken over." />
+                                <ItemsControl ItemsSource="{Binding HotkeyBindings}" IsEnabled="{Binding GlobalHotkeysEnabled}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,2">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="230" />
+                                                        <ColumnDefinition Width="220" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Label}" Style="{StaticResource Dim}" VerticalAlignment="Center" />
+                                                    <TextBox Grid.Column="1" Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=Explicit}" IsReadOnly="True"
+                                                             IsReadOnlyCaretVisible="False" ctl:HotkeyCapture.Enabled="True"
+                                                             ToolTip="Press the shortcut; Backspace or Delete clears it" />
+                                                </Grid>
+                                                <TextBlock Text="{Binding Error}" Foreground="{StaticResource Warn}" FontSize="11" Margin="230,2,0,0" TextWrapping="Wrap"
+                                                           Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding HotkeyStatus}" Foreground="{StaticResource AccentText}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="Default shortcuts" Command="{Binding ResetHotkeysCommand}" Margin="0,0,8,0"
+                                            ToolTip="Ctrl+Alt+M Mute All, Ctrl+Alt+PageUp / PageDown volume, Ctrl+Alt+N / B next / previous profile (asks first)" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <!-- v1.7.0: update check (on request; at start-up only if switched on) -->
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="UPDATES" Style="{StaticResource Caption}" />
+                                <TextBlock Text="{Binding UpdateStatus}" TextWrapping="Wrap" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="Check for updates" Command="{Binding CheckUpdatesCommand}" Margin="0,0,8,6" />
+                                    <Button Content="Open the release page" Command="{Binding OpenUpdatePageCommand}" Margin="0,0,8,6"
+                                            Style="{StaticResource AccentButton}" Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVis}}" />
+                                </WrapPanel>
+                                <CheckBox Content="Check when LegacyAVR starts" IsChecked="{Binding CheckUpdatesAtStartup, Mode=TwoWay}" Margin="0,4,0,0" />
+                                <TextBlock Style="{StaticResource Dim}" FontSize="11" Margin="22,2,0,0" TextWrapping="Wrap"
+                                           Text="Asks GitHub whether a newer release of LegacyAVR is published. Nothing is downloaded or installed: you open the release page yourself. Only the program name and version are sent." />
                             </StackPanel>
                         </Border>
                         <!-- v1.6.0: experimental features. Off for new installs and after every upgrade;

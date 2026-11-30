@@ -1,4 +1,4 @@
-# LegacyAVR 1.6.0 - release notes and installation guide
+# LegacyAVR 1.7.0 - release notes and installation guide
 
 LegacyAVR encodes your PC's surround sound to Dolby Digital, DTS or Dolby Digital Plus in real time, so an
 older AV receiver, soundbar or TV connected by optical or HDMI ARC plays real 5.1 instead of stereo.
@@ -7,6 +7,38 @@ older AV receiver, soundbar or TV connected by optical or HDMI ARC plays real 5.
 > Releases are **not code-signed**, so Windows SmartScreen may warn you the first time (see step 3).
 
 ---
+
+## What's new in 1.7.0
+
+- **Upmix LFE switch.** The Upmixing card has a new *LFE from the upmix (subwoofer channel)* switch above the LFE
+  crossover and LFE level sliders. Off, the Dynamic 3.1 / 5.1 upmix is sent as real 3.0 / 5.0 (no subwoofer
+  channel is created for stereo), while sources with their own LFE still use your subwoofer. It changes live,
+  without re-opening the output. On by default.
+- **New upmix defaults:** surround delay 0 ms, LFE level 0 dB, LFE crossover 80 Hz, centre steering 40 %,
+  dialogue boost 50 %. They apply to new installations and to the *Reset* buttons; an existing installation
+  keeps the values you set.
+- **EQ card.** "Bass, Subwoofer & Custom EQ" is now called **EQ** and has **Mid** (1 kHz) and **Treble** (8 kHz
+  shelf) sliders next to Bass, all -12 to +12 dB with 0 dB default. Like Bass, they are switched off while Custom
+  EQ is on. Profiles store them.
+- **Lower latency.** The *Output safety margin* now offers fixed margins of 1, 2, 5 and 10 ms (marked "may
+  crackle"). **Fixed margins are now used as chosen, even below your devices' safe minimum** - before 1.7 they
+  were raised to it. If you had chosen a fixed margin below that minimum (for example 15 ms when the minimum is
+  about 16 ms) and hear crackles after updating, choose *Automatic*. An amber warning shows when a fixed margin
+  is below the safe minimum.
+- **Speaker delay (time alignment):** a new card in *Upmixing & Audio Settings* delays each speaker by 0-30 ms
+  (0.1 ms steps, with the matching distance), for speakers that are closer than the others. Stored in profiles.
+- **Global hotkeys** (*Engine Settings*, **off by default**): Mute All, master volume up / down and next /
+  previous profile from anywhere in Windows. The shortcuts can be changed; a shortcut another program already
+  uses is reported instead of silently failing.
+- **Tray quick controls:** the tray menu now has master volume up / down (with the current level), and the
+  upmix mode, next to Mute All and profiles.
+- **Update check** (*Engine Settings > Updates*): checks GitHub for a newer release when you press the button,
+  or at start-up if you switch that on (off by default). It never downloads anything by itself.
+- **Look:** the LFE status shows the accent red while an LFE is being sent (generated, upmixed or folded), green
+  for the source's own LFE and grey otherwise (it was blue). The header logo is a plain white block.
+- **Fixes:** a stereo upmix without an LFE no longer labels the Mixer's LFE strip as folded.
+- As with every update, the **experimental features are switched off again** (your saved choices are kept and
+  come back when you enable them in *Engine Settings > Experimental*).
 
 ## What's new in 1.6.0
 
@@ -94,9 +126,9 @@ The full version history is in the repository's change log.
 
 From the **Assets** section of this release, download:
 
-- `LegacyAVR_v1.6.0_Setup.exe` - the installer (recommended).
+- `LegacyAVR_v1.7.0_Setup.exe` - the installer (recommended).
 - `SHA256SUMS.txt` - checksums used to verify the download.
-- Optional: `LegacyAVR_v1.6.0_Portable.zip` - the same program without an installer, for advanced users.
+- Optional: `LegacyAVR_v1.7.0_Portable.zip` - the same program without an installer, for advanced users.
 
 Only download LegacyAVR from this project's GitHub Releases page.
 
@@ -106,7 +138,7 @@ Checking the checksum confirms the file was not corrupted or altered. In **Power
 you saved the files:
 
 ```powershell
-Get-FileHash .\LegacyAVR_v1.6.0_Setup.exe -Algorithm SHA256
+Get-FileHash .\LegacyAVR_v1.7.0_Setup.exe -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -114,13 +146,13 @@ The `Hash` value printed by the first command must match the value next to the f
 exactly (upper/lower case does not matter). To compare automatically:
 
 ```powershell
-$file     = 'LegacyAVR_v1.6.0_Setup.exe'
+$file     = 'LegacyAVR_v1.7.0_Setup.exe'
 $expected = ((Get-Content .\SHA256SUMS.txt) -match [regex]::Escape($file) | Select-Object -First 1).Split(' ')[0]
 $actual   = (Get-FileHash ".\$file" -Algorithm SHA256).Hash
 if ($actual -ieq $expected) { 'OK - checksum matches' } else { 'MISMATCH - do not run this file' }
 ```
 
-Command Prompt alternative: `certutil -hashfile LegacyAVR_v1.6.0_Setup.exe SHA256`
+Command Prompt alternative: `certutil -hashfile LegacyAVR_v1.7.0_Setup.exe SHA256`
 
 **If the checksums do not match, delete the file and do not run it.**
 
@@ -129,7 +161,7 @@ Command Prompt alternative: `certutil -hashfile LegacyAVR_v1.6.0_Setup.exe SHA25
 
 ## 3. Install
 
-1. Run `LegacyAVR_v1.6.0_Setup.exe`. Releases are not code-signed, so if SmartScreen shows "Windows protected
+1. Run `LegacyAVR_v1.7.0_Setup.exe`. Releases are not code-signed, so if SmartScreen shows "Windows protected
    your PC", choose **More info -> Run anyway** only if you verified the checksum in step 2.
 2. Follow the prompts. Setup installs to `C:\Program Files\LegacyAVR`, adds **LegacyAVR** to the Start menu
    and, if you tick it, the desktop.

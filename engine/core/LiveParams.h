@@ -26,17 +26,26 @@ struct LiveParams {
     std::atomic<bool> stereoAsTwoChannel{true};   // passthrough stereo encodes as 2.0 (AVR may upmix)
 
     // Upmixer tuning. DSP thread re-runs Upmixer::configure() when revision changes.
-    std::atomic<float> centreLevel{0.85f};
+    // v1.7.0 defaults: centre 0.40, dialogue 0.50, surround delay 0 ms, LFE level 0 dB.
+    std::atomic<float> centreLevel{0.40f};
     std::atomic<float> centreFloor{0.30f};
-    std::atomic<float> dialogBoost{0.6f};
+    std::atomic<float> dialogBoost{0.50f};
     std::atomic<float> surroundLevel{0.8f};
-    std::atomic<float> surroundDelayMs{12.0f};
+    std::atomic<float> surroundDelayMs{0.0f};
     std::atomic<float> lfeCrossoverHz{80.0f};
-    std::atomic<float> lfeLevelDb{-10.0f};
+    std::atomic<float> lfeLevelDb{0.0f};
     std::atomic<uint32_t> upmixRevision{0};
+    // v1.7.0: the Dynamic 3.1 / 5.1 upmix creates an LFE (with a dedicated subwoofer). Off: the
+    // upmix is sent as 3.0 / 5.0. Live - the encoders for both layouts are open.
+    std::atomic<bool> upmixLfe{true};
 
     // v1.2.0: bass / subwoofer / game handling
     std::atomic<float> bassDb{0.0f};                 // low shelf (120 Hz) on every channel, -12..+12 dB
+    // v1.7.0 tone controls next to Bass (same range, same glide, replaced by Custom EQ too).
+    std::atomic<float> midDb{0.0f};                  // bell at 1 kHz (Q 0.7) on every channel
+    std::atomic<float> trebleDb{0.0f};               // high shelf at 8 kHz on every channel
+    // v1.7.0 per-speaker delay (time alignment), 0..kDelayMaxMs, applied to every PCM path.
+    std::array<std::atomic<float>, kBusChannels> delayMs{};
     std::atomic<uint32_t> lfeGenMode{static_cast<uint32_t>(LfeGenMode::Auto)};
     std::atomic<bool> gamingActive{false};           // effective game state (mode + UI detection)
     // v1.3.0: Game Mode's own "LFE generation" toggle. While a game is active it forces
@@ -99,6 +108,10 @@ inline constexpr float kGainMuteDb = -48.5f;   // slider position below -48 == m
 inline constexpr float kBassMinDb = -12.0f;
 inline constexpr float kBassMaxDb = 12.0f;
 inline constexpr float kBassShelfHz = 120.0f;
+inline constexpr float kMidHz = 1000.0f;        // v1.7.0 mid: broad bell
+inline constexpr float kMidQ = 0.7f;
+inline constexpr float kTrebleShelfHz = 8000.0f; // v1.7.0 treble: high shelf
+inline constexpr float kDelayMaxMs = 30.0f;     // v1.7.0 per-speaker delay limit (about 10 m)
 // v1.4.0: whole seconds from 1 to 300; 10 s is the default and the recommendation.
 inline constexpr float kLfeResetMinSeconds = 1.0f;
 inline constexpr float kLfeResetDefaultSeconds = 10.0f;

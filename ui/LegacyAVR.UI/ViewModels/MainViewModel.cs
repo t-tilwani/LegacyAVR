@@ -23,6 +23,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private static readonly Brush WarnBrush = Frozen(0xF5, 0x9E, 0x0B);
     private static readonly Brush ErrorBrush = Frozen(0xEF, 0x44, 0x44);
     private static readonly Brush InfoBrush = Frozen(0x4F, 0x8C, 0xFF);
+    // v1.7.0: the accent red of the sliders and tabs (Themes\Dark.xaml AccentColor) - LFE "on" states.
+    internal static readonly Brush AccentBrush = Frozen(0xA3, 0x28, 0x2C);
 
     private static readonly string[] SpeakerNames =
         { "FL", "FR", "C", "LFE", "BL", "BR", "FLC", "FRC", "BC", "SL", "SR" };
@@ -103,6 +105,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 ch => Send($"SET_EQ_CHANNEL {ch.Index} {(ch.Enabled ? 1 : 0)}"))));
         foreach (var ch in Channels) ch.Eq = EqChannels[ch.Index];
 
+        // v1.7.0 global hotkeys (registered by App; off by default) and update check
+        HotkeyBindings = new ObservableCollection<HotkeyBindingViewModel>(
+            Enum.GetValues<HotkeyAction>().Select(a => new HotkeyBindingViewModel(a, SavedHotkey(a), OnHotkeyEdited)));
+        HotkeyBindingViewModel.MarkDuplicates(HotkeyBindings);
+        ResetHotkeysCommand = new RelayCommand(ResetHotkeys);
+        CheckUpdatesCommand = new AsyncRelayCommand(CheckForUpdatesAsync);
+        OpenUpdatePageCommand = new RelayCommand(() => Shell(_updateUrl ?? UpdateChecker.ReleasesPage));
+
+        // v1.7.0 per-speaker delay (time alignment)
+        SpeakerDelays = new ObservableCollection<SpeakerDelayViewModel>(Enumerable.Range(0, 6).Select(i =>
+            new SpeakerDelayViewModel(i, longNames[i],
+                d => _throttle.Post($"delay{d.Index}", $"SET_DELAY {d.Index} {Proto.F(d.DelayMs)}"))));
+
         RefreshDevicesCommand = new AsyncRelayCommand(LoadDevicesAsync);
         RestartEngineCommand = new AsyncRelayCommand(async () => { await _client.SendAsync("RESTART"); });
         ToggleAudioCommand = new AsyncRelayCommand(ToggleAudioAsync);
@@ -147,6 +162,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     // ===================================================================== collections
     public ObservableCollection<ChannelStripViewModel> Channels { get; }
+    /// <summary>v1.7.0: per-speaker delay (time alignment), FL FR C LFE SL SR.</summary>
+    public ObservableCollection<SpeakerDelayViewModel> SpeakerDelays { get; }
     public ObservableCollection<InputMeterViewModel> InputMeters { get; }
     /// <summary>v1.2.0: the channels that actually leave the engine (output visualiser).</summary>
     public ObservableCollection<InputMeterViewModel> OutputMeters { get; }
@@ -192,20 +209,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var current = _upmix?.Value;
         var wasSyncing = _syncing;
         _syncing = true;   // re-selecting the same mode must not send anything
-        UpmixOptions = BuildUpmixOptions(_dedicatedSub);
+        UpmixOptions = BuildUpmixOptions(_dedicatedSub && _upmixLfe);   // v1.7.0: 3.0 / 5.0 when its LFE is off
         if (current is { } c) SelectedUpmix = UpmixOptions.First(o => o.Value == c);
         _syncing = wasSyncing;
     }
-    // v1.2.0: the setting is a safety margin on top of what the device pair needs. Values
-    // below the computed floor (capture packet + half a render period + 2 ms) are raised
-    // to it, so "6 ms" / "10 ms" choices that could never be honoured are gone.
+    // v1.2.0: the safety margin of the output queue. Automatic = the computed floor (capture
+    // packet + half a render period + 2 ms). v1.7.0: fixed values are used as chosen, also below
+    // the floor (they were raised to it before), and the dashboard warns when that happens.
     private IReadOnlyList<Option<int>> _bufferOptions = BuildBufferOptions(0);
     public IReadOnlyList<Option<int>> BufferOptions { get => _bufferOptions; private set => Set(ref _bufferOptions, value); }
-    private static IReadOnlyList<Option<int>> BuildBufferOptions(int current)
+    /// <summary>v1.7.0: fixed margins down to 1 ms. Anything below the devices' safe floor (shown under the
+    /// list while audio runs) is used as chosen: lower latency, but it may crackle.</summary>
+    public static readonly int[] BufferChoicesMs = { 1, 2, 5, 10, 15, 20, 30, 50, 80 };
+    public static string BufferLabel(int ms) => ms < 15
+        ? $"{ms} ms safety margin - low latency, may crackle"
+        : $"{ms} ms safety margin";
+    internal static IReadOnlyList<Option<int>> BuildBufferOptions(int current)
     {
         var list = new List<Option<int>> { new("Automatic - lowest safe margin (recommended)", 0) };
-        foreach (var ms in new[] { 15, 20, 30, 50, 80 }) list.Add(new($"{ms} ms safety margin", ms));
-        if (current != 0 && list.All(o => o.Value != current)) list.Add(new($"{current} ms safety margin", current));
+        foreach (var ms in BufferChoicesMs) list.Add(new(BufferLabel(ms), ms));
+        if (current != 0 && list.All(o => o.Value != current)) list.Add(new(BufferLabel(current), current));
         return list;
     }
     /// <summary>LFE generation (dedicated subwoofer active): creates an LFE channel for sources without one.</summary>
@@ -464,6 +487,31 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
     public string BassText => _bassDb.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " dB";
 
+    // ----- v1.7.0: mid and treble next to bass (EQ card). Custom EQ replaces all three.
+    private double _midDb, _trebleDb;
+    public double MidDb
+    {
+        get => _midDb;
+        set
+        {
+            if (!Set(ref _midDb, Math.Round(Math.Clamp(value, -12, 12) * 2) / 2)) return;
+            OnPropertyChanged(nameof(MidText));
+            if (!_syncing) _throttle.Post("mid", $"SET_MID {Proto.F(_midDb)}");
+        }
+    }
+    public string MidText => _midDb.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " dB";
+    public double TrebleDb
+    {
+        get => _trebleDb;
+        set
+        {
+            if (!Set(ref _trebleDb, Math.Round(Math.Clamp(value, -12, 12) * 2) / 2)) return;
+            OnPropertyChanged(nameof(TrebleText));
+            if (!_syncing) _throttle.Post("treble", $"SET_TREBLE {Proto.F(_trebleDb)}");
+        }
+    }
+    public string TrebleText => _trebleDb.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " dB";
+
     // ----- v1.4.0: custom per-channel EQ (master switch). It replaces the single bass control.
     private bool _eqEnabled;
     public bool EqEnabled
@@ -479,10 +527,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (!_syncing) Send($"SET_EQ {(value ? 1 : 0)}");
         }
     }
-    /// <summary>The Bass slider is unavailable while Custom EQ is on (the EQ replaces it).</summary>
+    /// <summary>The Bass, Mid and Treble sliders are unavailable while Custom EQ is on (the EQ replaces them).</summary>
     public bool IsBassEnabled => !_eqEnabled;
     public string BassDisabledText => _eqEnabled
-        ? "Custom EQ is on and replaces the Bass control (its setting is kept and returns when Custom EQ is off). Use the low shelf of each channel's EQ instead."
+        ? "Custom EQ is on and replaces Bass, Mid and Treble (their settings are kept and return when Custom EQ is off). Use the bands of each channel's EQ instead."
         : string.Empty;
     private float _eqHeadroomDb;
     private int _auditionChannel = -1;
@@ -536,6 +584,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(IsNoSub));
             OnPropertyChanged(nameof(SubToggleText));
             OnPropertyChanged(nameof(LfeControlsNote));
+            OnPropertyChanged(nameof(IsLfeSliderEnabled));
             NotifyLfeTexts();
             ApplySubLayout();
             RebuildUpmixOptions();
@@ -547,9 +596,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool IsNoSub => !_dedicatedSub;
     /// <summary>Without a subwoofer nothing creates an LFE, so the LFE crossover / level sliders have
     /// no effect (they are disabled and keep their values).</summary>
-    public string LfeControlsNote => _dedicatedSub
-        ? "LFE crossover and LFE level set the subwoofer channel of the Dynamic 3.1 / 5.1 upmix (and of experimental LFE generation, when enabled)."
-        : "No subwoofer: the upmix creates no LFE, so LFE crossover and LFE level have no effect (their values are kept for when a subwoofer is active).";
+    public string LfeControlsNote => !_dedicatedSub
+        ? "No subwoofer: the upmix creates no LFE, so LFE crossover and LFE level have no effect (their values are kept for when a subwoofer is active)."
+        : _upmixLfe
+            ? "LFE crossover and LFE level set the subwoofer channel of the Dynamic 3.1 / 5.1 upmix (and of experimental LFE generation, when enabled)."
+            : _expLfeGen
+                ? "The upmix's LFE is off (3.0 / 5.0). LFE crossover and LFE level still set experimental LFE generation."
+                : "The upmix's LFE is off: the Dynamic modes are sent as 3.0 / 5.0 (crossover and level are kept for when it is on).";
+
+    // ----- v1.7.0: the Dynamic upmix's own LFE on / off (Upmixing card). Live, no re-sync.
+    private bool _upmixLfe = FactoryDefaults.UpmixLfe;
+    public bool UpmixLfe
+    {
+        get => _upmixLfe;
+        set
+        {
+            if (!Set(ref _upmixLfe, value)) return;
+            OnPropertyChanged(nameof(LfeControlsNote));
+            OnPropertyChanged(nameof(IsLfeSliderEnabled));
+            RebuildUpmixOptions();
+            if (!_syncing) Send($"SET_UPMIX_LFE {(value ? 1 : 0)}");
+        }
+    }
+    /// <summary>LFE crossover / level do something: a subwoofer, and the upmix's LFE or experimental generation on.</summary>
+    public bool IsLfeSliderEnabled => _dedicatedSub && (_upmixLfe || _expLfeGen);
 
     // ----- v1.6.0: experimental LFE gates (Engine Settings). Both off by default and after upgrades.
     private bool _expLfeGen, _expLfeFold;
@@ -592,6 +662,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsGeneralLfeGenEnabled));
         OnPropertyChanged(nameof(LfeOverrideText));
         OnPropertyChanged(nameof(LfeHandlingText));
+        OnPropertyChanged(nameof(IsLfeSliderEnabled));
     }
 
     public string LfeGenNote => _dedicatedSub
@@ -761,7 +832,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
     public string MasterText => _masterDb.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " dB";
 
-    private double _centre = 0.85, _centreFloor = 0.3, _dialog = 0.6, _surround = 0.8, _delay = 12, _lfeXover = 80, _lfeLevel = -10;
+    private double _centre = FactoryDefaults.CentreLevel, _centreFloor = FactoryDefaults.CentreFloor, _dialog = FactoryDefaults.DialogBoost,
+                   _surround = FactoryDefaults.SurroundLevel, _delay = FactoryDefaults.SurroundDelayMs,
+                   _lfeXover = FactoryDefaults.LfeCrossoverHz, _lfeLevel = FactoryDefaults.LfeLevelDb;
     public double CentreLevel { get => _centre; set { if (Set(ref _centre, value) && !_syncing) Param("CENTRE", value); } }
     public double CentreFloor { get => _centreFloor; set { if (Set(ref _centreFloor, value) && !_syncing) Param("CENTRE_FLOOR", value); } }
     public double DialogBoost { get => _dialog; set { if (Set(ref _dialog, value) && !_syncing) Param("DIALOG", value); } }
@@ -788,6 +861,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                         () => c.GainDb = FactoryDefaults.GainDb);
         }
         _resets.Add("bass", "Bass", () => Db(FactoryDefaults.BassDb), () => Eq(BassDb, FactoryDefaults.BassDb), () => BassDb = FactoryDefaults.BassDb);
+        _resets.Add("mid", "Mid", () => Db(FactoryDefaults.MidDb), () => Eq(MidDb, FactoryDefaults.MidDb), () => MidDb = FactoryDefaults.MidDb);
+        _resets.Add("treble", "Treble", () => Db(FactoryDefaults.TrebleDb), () => Eq(TrebleDb, FactoryDefaults.TrebleDb), () => TrebleDb = FactoryDefaults.TrebleDb);
+        foreach (var sd in SpeakerDelays)
+        {
+            var d = sd;
+            _resets.Add(d.ResetKey, $"the {d.Name} delay", () => $"{FactoryDefaults.SpeakerDelayMs:0.0} ms",
+                        () => Eq(d.DelayMs, FactoryDefaults.SpeakerDelayMs), () => d.DelayMs = FactoryDefaults.SpeakerDelayMs);
+        }
         _resets.Add("centre", "Centre steering", () => Pct(FactoryDefaults.CentreLevel), () => Eq(CentreLevel, FactoryDefaults.CentreLevel),
                     () => CentreLevel = FactoryDefaults.CentreLevel);
         _resets.Add("centreFloor", "Centre floor", () => Pct(FactoryDefaults.CentreFloor), () => Eq(CentreFloor, FactoryDefaults.CentreFloor),
@@ -954,6 +1035,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>Per-stage latency (multi-line) for the tooltip and the Output tab.</summary>
     public string LatencyBreakdown { get => _latencyBreakdown; private set => Set(ref _latencyBreakdown, value); }
     public string MarginText { get => _marginText; private set => Set(ref _marginText, value); }
+    private string _marginWarning = string.Empty;
+    /// <summary>v1.7.0: shown (amber) when a fixed margin is below what the devices safely need.</summary>
+    public string MarginWarning
+    {
+        get => _marginWarning;
+        private set { if (Set(ref _marginWarning, value)) OnPropertyChanged(nameof(HasMarginWarning)); }
+    }
+    public bool HasMarginWarning => _marginWarning.Length > 0;
+    public static string MarginWarningText(bool automatic, double marginMs, double floorMs) =>
+        !automatic && marginMs + 0.05 < floorMs
+            ? $"Below the safe minimum for these devices ({floorMs:0.0} ms): lower latency, but expect crackles or dropouts. " +
+              "Choose Automatic (or a larger margin) if you hear them."
+            : string.Empty;
     private bool _outputIsPassthrough;
     public bool OutputIsPassthrough
     {
@@ -969,6 +1063,138 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _timer.Start();
         _gameTimer.Start();
         await ConnectAndSyncAsync();
+        // v1.7.0: optional update check at start-up (off by default).
+        if (CheckUpdatesAtStartup)
+        {
+            await CheckForUpdatesAsync();
+            if (UpdateAvailable) UpdateFound?.Invoke(this, UpdateStatus);
+        }
+    }
+
+    // ===================================================================== v1.7.0 hotkeys, updates, tray
+    public ObservableCollection<HotkeyBindingViewModel> HotkeyBindings { get; }
+    public ICommand ResetHotkeysCommand { get; }
+    /// <summary>The shortcuts or the on / off switch changed: App re-registers them.</summary>
+    public event EventHandler? HotkeysChanged;
+
+    private string? SavedHotkey(HotkeyAction a) =>
+        _settings.Settings.Hotkeys is { } map && map.TryGetValue(a.ToString(), out var t) ? t : HotkeyGesture.Defaults[a];
+
+    public bool GlobalHotkeysEnabled
+    {
+        get => _settings.Settings.GlobalHotkeys;
+        set
+        {
+            if (_settings.Settings.GlobalHotkeys == value) return;
+            _settings.Settings.GlobalHotkeys = value;
+            _settings.Save();
+            OnPropertyChanged();
+            HotkeysChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void OnHotkeyEdited(HotkeyBindingViewModel b)
+    {
+        HotkeyBindingViewModel.MarkDuplicates(HotkeyBindings);
+        _settings.Settings.Hotkeys ??= new Dictionary<string, string>();
+        _settings.Settings.Hotkeys[b.Action.ToString()] = b.Text;
+        _settings.Save();
+        HotkeysChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ResetHotkeys()
+    {
+        if (!Confirm("Put every global shortcut back to its default?")) return;
+        foreach (var b in HotkeyBindings) b.Text = HotkeyGesture.Defaults[b.Action];
+    }
+
+    /// <summary>What App registers (empty while global hotkeys are off).</summary>
+    public IReadOnlyDictionary<HotkeyAction, HotkeyGesture> ActiveHotkeys() =>
+        HotkeyBindingViewModel.Active(GlobalHotkeysEnabled, HotkeyBindings);
+
+    private string _hotkeyStatus = "Global hotkeys are off.";
+    public string HotkeyStatus { get => _hotkeyStatus; private set => Set(ref _hotkeyStatus, value); }
+
+    /// <summary>App reports the result of registering the shortcuts.</summary>
+    public void SetHotkeyProblems(IReadOnlyList<string> problems)
+    {
+        int n = ActiveHotkeys().Count;
+        HotkeyStatus = !GlobalHotkeysEnabled ? "Global hotkeys are off."
+            : problems.Count > 0 ? string.Join("\n", problems)
+            : n == 0 ? "On, but no shortcut is set."
+            : $"On: {n} shortcut{(n == 1 ? "" : "s")} active everywhere in Windows.";
+    }
+
+    /// <summary>Hotkey / tray: master volume up or down (dB), within the slider range.</summary>
+    public void StepMaster(double deltaDb) => MasterDb = Math.Clamp(MasterDb + deltaDb, -60, 12);
+
+    /// <summary>Tray: choose an upmixing mode.</summary>
+    public void SelectUpmixKind(UpmixKind kind)
+    {
+        if (UpmixOptions.FirstOrDefault(o => o.Value == kind) is { } o) SelectedUpmix = o;
+    }
+
+    /// <summary>The profiles a hotkey cycles through: those for any output or for the output in use,
+    /// in list order - applying them never needs a question.</summary>
+    public IReadOnlyList<Profile> CyclableProfiles()
+    {
+        var current = _selectedOutput is { IsMissing: false } o ? o.Id : null;
+        var avail = OutputDevices.Where(d => !d.IsMissing).Select(d => d.Id).ToList();
+        return _profiles.Profiles.Where(p => ProfileStore.TargetOf(p, current, avail) is ProfileTarget.AnyOutput or ProfileTarget.SameOutput)
+                                 .ToList();
+    }
+
+    /// <summary>The next / previous profile after <paramref name="active"/> (wraps around; null if none).</summary>
+    public static Profile? NextProfile(IReadOnlyList<Profile> list, string? active, int step)
+    {
+        if (list.Count == 0) return null;
+        int i = -1;
+        for (int k = 0; k < list.Count; k++)
+            if (string.Equals(list[k].Name, active, StringComparison.OrdinalIgnoreCase)) { i = k; break; }
+        if (i < 0) return step >= 0 ? list[0] : list[^1];
+        if (list.Count == 1) return null;   // already the only one
+        int n = ((i + step) % list.Count + list.Count) % list.Count;
+        return list[n];
+    }
+
+    /// <summary>Hotkey: apply the next / previous profile. Returns a line for the tray balloon.</summary>
+    public async Task<string> CycleProfileAsync(int step)
+    {
+        if (!IsConnected) return "The engine is not running.";
+        var next = NextProfile(CyclableProfiles(), _activeProfile, step);
+        if (next is null) return "There is no other profile for this output.";
+        return await ApplyProfileAsync(next, null) ? $"Profile: {next.Name}" : $"\"{next.Name}\" could not be applied.";
+    }
+
+    // ----- update check
+    public ICommand CheckUpdatesCommand { get; }
+    public ICommand OpenUpdatePageCommand { get; }
+    /// <summary>A newer release was found by the start-up check (App shows a tray balloon).</summary>
+    public event EventHandler<string>? UpdateFound;
+    private string? _updateUrl;
+    private string _updateStatus = $"This is LegacyAVR {UpdateChecker.CurrentVersion.ToString(3)}.";
+    public string UpdateStatus { get => _updateStatus; private set => Set(ref _updateStatus, value); }
+    private bool _updateAvailable;
+    public bool UpdateAvailable { get => _updateAvailable; private set => Set(ref _updateAvailable, value); }
+    public bool CheckUpdatesAtStartup
+    {
+        get => _settings.Settings.CheckUpdatesAtStartup;
+        set
+        {
+            if (_settings.Settings.CheckUpdatesAtStartup == value) return;
+            _settings.Settings.CheckUpdatesAtStartup = value;
+            _settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public async Task CheckForUpdatesAsync()
+    {
+        UpdateStatus = "Checking GitHub for a newer release...";
+        var r = await UpdateChecker.CheckAsync();
+        _updateUrl = r.Url;
+        UpdateAvailable = r.UpdateAvailable;
+        UpdateStatus = r.Message;
     }
 
     private async Task ConnectAndSyncAsync()
@@ -1131,6 +1357,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             SelectedUpmix = UpmixOptions.FirstOrDefault(o => ProfileStore.UpmixToken(o.Value) == S("upmix")) ?? UpmixOptions[2];
             SelectedBufferMs = (int)D("buffer_ms", 0);
             BassDb = D("bass_db", 0);
+            MidDb = D("mid_db", FactoryDefaults.MidDb);
+            TrebleDb = D("treble_db", FactoryDefaults.TrebleDb);
+            UpmixLfe = S("upmix_lfe", FactoryDefaults.UpmixLfe ? "1" : "0") != "0";
+            foreach (var d in SpeakerDelays) d.SetFromEngine(D($"delay{d.Index}_ms", FactoryDefaults.SpeakerDelayMs));
             DedicatedSub = S("dedicated_sub", "1") != "0";
             SelectedLfeGen = LfeGenOptions.FirstOrDefault(o => ProfileStore.LfeGenToken(o.Value) == S("lfe_gen", "AUTO")) ?? LfeGenOptions[0];
             var gamingToken = S("gaming", ProfileStore.GamingToken(FactoryDefaults.Gaming));
@@ -1145,13 +1375,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             StereoAs20 = B("stereo_as_20");
             MuteAll = B("mute_all");
             MasterDb = D("master_db", 0);
-            CentreLevel = D("centre_level", 0.85);
-            CentreFloor = D("centre_floor", 0.3);
-            DialogBoost = D("dialog_boost", 0.6);
-            SurroundLevel = D("surround_level", 0.8);
-            SurroundDelayMs = D("surround_delay_ms", 12);
-            LfeCrossoverHz = D("lfe_crossover_hz", 80);
-            LfeLevelDb = D("lfe_level_db", -10);
+            CentreLevel = D("centre_level", FactoryDefaults.CentreLevel);
+            CentreFloor = D("centre_floor", FactoryDefaults.CentreFloor);
+            DialogBoost = D("dialog_boost", FactoryDefaults.DialogBoost);
+            SurroundLevel = D("surround_level", FactoryDefaults.SurroundLevel);
+            SurroundDelayMs = D("surround_delay_ms", FactoryDefaults.SurroundDelayMs);
+            LfeCrossoverHz = D("lfe_crossover_hz", FactoryDefaults.LfeCrossoverHz);
+            LfeLevelDb = D("lfe_level_db", FactoryDefaults.LfeLevelDb);
             foreach (var ch in Channels)
                 ch.SetFromEngine(D($"gain{ch.Index}", 0), B($"mute{ch.Index}"));
             // v1.4.0 custom EQ
@@ -1278,6 +1508,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             LfeCrossoverHz = _lfeXover, LfeLevelDb = _lfeLevel, MasterDb = _masterDb,
             GainsDb = Channels.Select(c => c.GainDb).ToArray(), Mutes = Channels.Select(c => c.IsMuted).ToArray(),
             Eq = CurrentEq(),
+            UpmixLfe = _upmixLfe, MidDb = _midDb, TrebleDb = _trebleDb,
+            DelaysMs = SpeakerDelays.Select(d => d.DelayMs).ToArray(),
         };
     }
 
@@ -1686,7 +1918,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         LfeStatusBrush = !running ? IdleBrush : lfe switch
         {
             LfeStatusKind.Source => GoodBrush,
-            LfeStatusKind.Generated or LfeStatusKind.Upmixed or LfeStatusKind.Folded => InfoBrush,
+            // v1.7.0: LFE "on" states in the accent red of the sliders and tabs (was blue).
+            LfeStatusKind.Generated or LfeStatusKind.Upmixed or LfeStatusKind.Folded => AccentBrush,
             LfeStatusKind.Inhibited or LfeStatusKind.Dropped => WarnBrush,
             _ => IdleBrush,
         };
@@ -1722,11 +1955,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             MarginText = $"In use: {t.LatMarginMs:0.0} ms margin ({(auto ? "automatic" : "your setting")}; lowest safe here " +
                          $"{t.LatFloorMs:0.0} ms = {t.LatCapturePacketMs:0} ms capture packet + half the {t.LatRenderPeriodMs:0.#} ms " +
                          $"output period + 2 ms).  Expected total now: about {t.LatencyMs:0} ms before the AVR.";
+            MarginWarning = MarginWarningText(auto, t.LatMarginMs, t.LatFloorMs);
         }
         else
         {
             LatencyBreakdown = "Latency details appear while audio is running.";
             MarginText = string.Empty;
+            MarginWarning = string.Empty;
         }
 
         // v1.4.0 custom EQ headroom (shown in the EQ dialog and the Bass card)

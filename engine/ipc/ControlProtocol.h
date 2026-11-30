@@ -17,7 +17,9 @@
 //   SET_CODEC AC3|DTS|EAC3|PCM
 //   SET_BITRATE <bits per second>
 //   SET_OUTPUT_MODE EXCLUSIVE|SHARED
-//   SET_BUFFER_MS 0|<5..200>              output safety margin; 0 = automatic (lowest safe)
+//   SET_BUFFER_MS 0|<1..200>              output safety margin; 0 = automatic (lowest safe).
+//                                         v1.7.0: 1..200 (was 5..200); a value below the safe
+//                                         floor is honoured (lower latency, may crackle)
 //   SET_UPMIX PASSTHROUGH|UPMIX31|UPMIX51|PCM_DIRECT
 //   SET_UPMIX_PARAM CENTRE|CENTRE_FLOOR|DIALOG|SURROUND|DELAY|LFE_XOVER|LFE_LEVEL <value>
 //   SET_STEREO_AS_20 0|1
@@ -27,6 +29,11 @@
 //   SET_MUTE <channel 0-5> 0|1
 //   SET_MUTE_ALL 0|1
 //   SET_BASS <dB>                         bass shelf on every channel, -12..+12      (v1.2.0)
+//   SET_MID <dB>, SET_TREBLE <dB>         1 kHz bell / 8 kHz shelf on every channel,
+//                                         -12..+12; replaced by Custom EQ like Bass   (v1.7.0)
+//   SET_UPMIX_LFE 0|1                     the Dynamic 3.1 / 5.1 upmix creates an LFE (1) or
+//                                         is sent as 3.0 / 5.0 (0); live              (v1.7.0)
+//   SET_DELAY <channel 0-5> <ms>          per-speaker delay (time alignment), 0..30 ms (v1.7.0)
 //   SET_SUB 0|1                           dedicated subwoofer active (1) / inactive (0) (v1.2.0)
 //   SET_LFE_GEN OFF|AUTO|ALWAYS           5.0 -> 5.1 LFE generation                   (v1.2.0)
 //                                         (v1.5.0: only with a dedicated subwoofer)
@@ -77,6 +84,7 @@ enum class Cmd {
     Test, Restart, Shutdown, StopAudio, StartAudio,
     SetBass, SetSub, SetLfeGen, SetGaming, GameDetected, SetGameLfe, SetLfeReset, SetLfeFold,
     SetExpLfeGen, SetExpLfeFold, PlayChime,
+    SetMid, SetTreble, SetUpmixLfe, SetDelay,
     SetEq, SetEqChannel, SetEqBand, ResetEqChannel, SetAudition,
 };
 

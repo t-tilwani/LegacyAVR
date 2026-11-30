@@ -23,8 +23,9 @@ QueueSizing queueSizing(uint32_t bufferMs, uint32_t renderPeriodFrames, uint32_t
     QueueSizing q;
     const uint32_t guard = kBusRate / 1000 * 2;   // 2 ms scheduling guard
     q.floorFrames = capturePacketFrames + renderPeriodFrames / 2 + guard;
-    const uint32_t user = bufferMs * (kBusRate / 1000);
-    q.marginFrames = std::max(user, q.floorFrames);
+    // v1.7.0: a fixed margin is used as chosen, also below the floor (1..200 ms). Before 1.7
+    // it was raised to the floor, which made anything under ~15 ms the same as Automatic.
+    q.marginFrames = bufferMs == 0 ? q.floorFrames : bufferMs * (kBusRate / 1000);
     q.targetFrames = uint32_t(kBlockFrames) + q.marginFrames;
     return q;
 }
@@ -61,7 +62,9 @@ bool ProcessingCore::configure(const CoreConfig& cfg, LiveParams& params,
     encMain_.close();
     enc2_.close();
     enc3_.close();
+    enc31_.close();
     enc5_.close();
+    delay_.prepare();
     encIec_ = IecType::None;
     chime_.prepare(double(kBusRate));
     chimeSeen_ = params.chimeRequest.load();   // never replay a request from before this pipeline
@@ -73,20 +76,26 @@ bool ProcessingCore::configure(const CoreConfig& cfg, LiveParams& params,
             error.clear();
         }
         if (!enc2_.open(cfg.codec, cfg.bitrate, 2, error)) return false;
-        // v1.6.0: without a subwoofer a 5.0 encoder for the stereo -> 5.0 upmix and the
-        // experimental fold, next to the 5.1 one that passes a source LFE through. Optional.
-        if (!cfg.dedicatedSub && encMain_.channels() == 6 && AudioEncoder::supportsChannels(cfg.codec, 5)) {
+        // v1.6.0: a 5.0 encoder for the stereo -> 5.0 upmix and the experimental fold, next to
+        // the 5.1 one that passes a source LFE through. v1.7.0: also with a subwoofer, for the
+        // upmix with its LFE switched off. Optional.
+        if (encMain_.channels() == 6 && AudioEncoder::supportsChannels(cfg.codec, 5)) {
             std::string e5;
             if (!enc5_.open(cfg.codec, cfg.bitrate, 5, e5) || enc5_.iecType() != encMain_.iecType()) enc5_.close();
         }
         // v1.5.0: real 3.1 / 3.0 for the stereo -> 3.x upmix where the codec has the layout
         // (AC-3 / E-AC-3). DTS has none: the 3.x upmix then travels in the 5.x stream with
         // silent surrounds (and the dashboard says so). Optional - a failure keeps encMain_.
-        const int threeCh = cfg.dedicatedSub ? 4 : 3;
-        if (AudioEncoder::supportsChannels(cfg.codec, threeCh)) {
+        // v1.7.0: 3.0 always, 3.1 with a subwoofer, so the upmix's LFE switches live.
+        if (AudioEncoder::supportsChannels(cfg.codec, 3)) {
             std::string e3;
-            if (!enc3_.open(cfg.codec, cfg.bitrate, threeCh, e3) || enc3_.iecType() != encMain_.iecType())
+            if (!enc3_.open(cfg.codec, cfg.bitrate, 3, e3) || enc3_.iecType() != encMain_.iecType())
                 enc3_.close();
+        }
+        if (cfg.dedicatedSub && AudioEncoder::supportsChannels(cfg.codec, 4)) {
+            std::string e4;
+            if (!enc31_.open(cfg.codec, cfg.bitrate, 4, e4) || enc31_.iecType() != encMain_.iecType())
+                enc31_.close();
         }
         encIec_ = encMain_.iecType();
         outBytesPerFrame_ = iecBurstBytes(encIec_) / encMain_.codecFrameSamples();
@@ -512,6 +521,8 @@ void ProcessingCore::processBlock(float* const* planes, bool stereoContent, bool
     // the fronts when the block has none (required) or, without a subwoofer, when the
     // experimental fold gate and the fold setting are both on (optional). Never discarded.
     const bool createsLfe = cfg_.createsLfe();
+    // v1.7.0: the user can switch the upmix's own LFE off (Upmixing card): 3.0 / 5.0 then.
+    const bool upmixLfeOn = createsLfe && params_->upmixLfe.load(std::memory_order_relaxed);
     const bool optionalFold = !cfg_.dedicatedSub && params_->expLfeFold.load(std::memory_order_relaxed) &&
                               params_->lfeFold.load(std::memory_order_relaxed);
     // PcmDirect behaves like Passthrough inside the DSP (no upmix); the switch to a PCM
@@ -524,6 +535,8 @@ void ProcessingCore::processBlock(float* const* planes, bool stereoContent, bool
 
     bool twoCh = false;
     bool threeCh = false;
+    AudioEncoder* three = nullptr;   // v1.7.0: enc3_ (3.0) or enc31_ (3.1)
+    bool upmixLfeOff = false;        // v1.7.0: upmixing with a sub but its LFE switched off
     bool fiveCh = false;      // v1.6.0: 5.0 encoder (no subwoofer)
     bool genEnable = false;
     auto ps = ProcessingState::Idle;
@@ -536,18 +549,24 @@ void ProcessingCore::processBlock(float* const* planes, bool stereoContent, bool
             upmixer_.process(planes, kBlockFrames, mode);
             const bool upmixed = mode != UpmixMode::Passthrough;
             // Without a subwoofer (or on PCM 2.0) the upmixer's LFE would only duplicate the
-            // bass the front speakers already play: drop it (3.1 -> 3.0, 5.1 -> 5.0).
-            if (upmixed && !createsLfe) std::memset(planes[LFE], 0, kBlockFrames * sizeof(float));
-            upmixedLfe = upmixed && createsLfe;
+            // bass the front speakers already play: drop it (3.1 -> 3.0, 5.1 -> 5.0). v1.7.0:
+            // the same when the user switched the upmix's LFE off.
+            if (upmixed && !upmixLfeOn) std::memset(planes[LFE], 0, kBlockFrames * sizeof(float));
+            upmixedLfe = upmixed && upmixLfeOn;
+            upmixLfeOff = upmixed && createsLfe && !upmixLfeOn;
             // "Always" LFE generation also covers stereo that is kept as stereo (2.0 -> 2.1).
             genEnable = !upmixed && lfeMode == LfeGenMode::Always && !pcmDirect && genAllowed;
             if (genEnable && latchApplies) { genEnable = false; inhibitedNow = true; }
             const bool keep20 = !gaming && (pcmDirect || params_->stereoAsTwoChannel.load(std::memory_order_relaxed));
             twoCh = !upmixed && keep20 && !genEnable && bass_.generatorGain() <= 0.0f;
-            // Stereo -> 3.x: the 3-channel encoder (surrounds are silent in this mode).
-            threeCh = upmixed && mode == UpmixMode::Upmix31 && enc3_.isOpen() && bass_.generatorGain() <= 0.0f;
-            // Stereo -> 5.0 without a subwoofer: the 5.0 encoder (there is no LFE to carry).
-            fiveCh = upmixed && mode == UpmixMode::Upmix51 && enc5_.isOpen();
+            // Stereo -> 3.x: the 3.1 / 3.0 encoder (surrounds are silent in this mode).
+            three = !upmixed || mode != UpmixMode::Upmix31 || bass_.generatorGain() > 0.0f ? nullptr
+                  : upmixLfeOn ? (enc31_.isOpen() ? &enc31_ : nullptr)
+                               : (enc3_.isOpen() ? &enc3_ : nullptr);
+            threeCh = three != nullptr;
+            // Stereo -> 5.0 (no subwoofer, or the upmix's LFE switched off): the 5.0 encoder.
+            fiveCh = upmixed && mode == UpmixMode::Upmix51 && !upmixLfeOn && enc5_.isOpen() &&
+                     bass_.generatorGain() <= 0.0f;
             ps = upmixed ? (mode == UpmixMode::Upmix51 ? ProcessingState::StereoUpmix51 : ProcessingState::StereoUpmix31)
                  : cfg_.stereoPcmOverride ? ProcessingState::StereoPcm
                  : genEnable              ? ProcessingState::StereoLfeGen
@@ -575,6 +594,9 @@ void ProcessingCore::processBlock(float* const* planes, bool stereoContent, bool
     // replaces it - while Custom EQ is on the shelf glides to 0 dB; the saved value is kept.
     const bool eqOn = params_->eqEnabled.load(std::memory_order_relaxed);
     bass_.setBassDb(eqOn ? 0.0f : params_->bassDb.load(std::memory_order_relaxed));
+    // v1.7.0: mid and treble next to bass, replaced by Custom EQ the same way.
+    bass_.setMidDb(eqOn ? 0.0f : params_->midDb.load(std::memory_order_relaxed));
+    bass_.setTrebleDb(eqOn ? 0.0f : params_->trebleDb.load(std::memory_order_relaxed));
     if (test == TestSignal::Off) bass_.applyBass(planes, kBlockFrames);
 
     // v1.4.0 custom per-channel EQ, on the routed / upmixed output channels (every PCM
@@ -595,11 +617,16 @@ void ProcessingCore::processBlock(float* const* planes, bool stereoContent, bool
 
     applyGains(planes);
 
+    // v1.7.0 per-speaker delay (time alignment), on every PCM path incl. test signals so
+    // distances can be checked with them. Cross-faded when a value changes.
+    for (size_t c = 0; c < kBusChannels; ++c) delayMs_[c] = params_->delayMs[c].load(std::memory_order_relaxed);
+    delay_.process(planes, kBlockFrames, delayMs_);
+
     // v1.6.0: which encoder / format this block leaves in, and so whether it has an LFE channel.
     AudioEncoder* enc = nullptr;
     bool blockLfeOut = cfg_.formatHasLfe();
     if (cfg_.bitstream()) {
-        enc = twoCh ? &enc2_ : threeCh ? &enc3_ : fiveCh ? &enc5_ : &encMain_;
+        enc = twoCh ? &enc2_ : threeCh ? three : fiveCh ? &enc5_ : &encMain_;
         blockLfeOut = enc->channels() == 6 || enc->channels() == 4;
     }
     // Fold the (trimmed) source LFE into the front speakers - low-passed, -3 dB each, ramped -
@@ -614,7 +641,11 @@ void ProcessingCore::processBlock(float* const* planes, bool stereoContent, bool
         bass_.foldLfeIntoFronts(planes, kBlockFrames, false, false);   // ramp the fold out, keep the LFE
     }
     stats.lfeChannelOut.store(blockLfeOut, std::memory_order_relaxed);
-    stats.lfeFolded.store(folding, std::memory_order_relaxed);
+    // v1.7.0 fix: report a fold only when the LFE plane can carry something (a multichannel
+    // source, a test signal or generated LFE). A stereo upmix without an LFE "folded" nothing,
+    // yet the Mixer relabelled its LFE strip "LFE -> FL/FR".
+    const bool lfeHasContent = test != TestSignal::Off || !stereoContent || bass_.generatorGain() > 0.0f;
+    stats.lfeFolded.store(folding && lfeHasContent, std::memory_order_relaxed);
     // The fold is the user's experimental choice when the block could have carried the LFE: it
     // has an LFE channel, or it went to the 5.0 encoder only because of the fold.
     stats.lfeFoldOptional.store(folding && optionalFold && (blockLfeOut || fiveCh), std::memory_order_relaxed);
@@ -679,6 +710,7 @@ void ProcessingCore::processBlock(float* const* planes, bool stereoContent, bool
         else if (bass_.generatorGain() > 0.0f) ls = LfeStatus::Generated;
         else if (sourceLfe) ls = folding ? LfeStatus::Folded : LfeStatus::Source;
         else if (upmixedLfe) ls = LfeStatus::Upmixed;
+        else if (upmixLfeOff) ls = LfeStatus::UpmixOff;
         else if (inhibitedNow) ls = LfeStatus::Inhibited;
         stats.lfeStatus.store(static_cast<uint32_t>(ls), std::memory_order_relaxed);
         stats.lfeGameOverride.store(gameForce, std::memory_order_relaxed);

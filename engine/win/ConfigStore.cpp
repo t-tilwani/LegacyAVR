@@ -67,6 +67,15 @@ bool loadConfig(const std::filesystem::path& file, EngineConfig& cfg) {
     f("lfe_crossover_hz", cfg.lfeCrossoverHz);
     f("lfe_level_db", cfg.lfeLevelDb);
     f("bass_db", cfg.bassDb);
+    f("mid_db", cfg.midDb);          // v1.7.0 (absent in older files = 0 dB)
+    f("treble_db", cfg.trebleDb);
+    b("upmix_lfe", cfg.upmixLfe);    // v1.7.0 (absent = on, the earlier behaviour)
+    for (size_t c = 0; c < kBusChannels; ++c) {
+        f(std::format("delay{}_ms", c).c_str(), cfg.delayMs[c]);
+        cfg.delayMs[c] = std::clamp(cfg.delayMs[c], 0.0f, kDelayMaxMs);
+    }
+    cfg.midDb = std::clamp(cfg.midDb, kBassMinDb, kBassMaxDb);
+    cfg.trebleDb = std::clamp(cfg.trebleDb, kBassMinDb, kBassMaxDb);
     b("dedicated_sub", cfg.dedicatedSub);
     if (auto it = kv.find("lfe_gen"); it != kv.end()) if (auto m = ipc::parseLfeGenMode(it->second)) cfg.lfeGen = *m;
     // A file from before v1.2 / v1.3 has no gaming / game_lfe_gen key: keep the defaults of the
@@ -95,7 +104,7 @@ bool loadConfig(const std::filesystem::path& file, EngineConfig& cfg) {
             if (auto it = kv.find(std::format("eq{}_b{}", c, band)); it != kv.end())
                 if (auto v = ipc::parseEqBand(it->second)) cfg.eq.bands[c][band] = eqClampBand(c, band, *v);
     }
-    if (cfg.bufferMs != 0) cfg.bufferMs = std::clamp<uint32_t>(cfg.bufferMs, 5, 200);
+    if (cfg.bufferMs != 0) cfg.bufferMs = std::clamp<uint32_t>(cfg.bufferMs, 1, 200);   // v1.7.0: was 5..200
     return true;
 }
 
@@ -127,6 +136,10 @@ bool saveConfig(const std::filesystem::path& file, const EngineConfig& cfg) {
         out << "lfe_crossover_hz=" << cfg.lfeCrossoverHz << '\n';
         out << "lfe_level_db=" << cfg.lfeLevelDb << '\n';
         out << "bass_db=" << cfg.bassDb << '\n';
+        out << "mid_db=" << cfg.midDb << '\n';
+        out << "treble_db=" << cfg.trebleDb << '\n';
+        out << "upmix_lfe=" << (cfg.upmixLfe ? 1 : 0) << '\n';
+        for (size_t c = 0; c < kBusChannels; ++c) out << "delay" << c << "_ms=" << cfg.delayMs[c] << '\n';
         out << "dedicated_sub=" << (cfg.dedicatedSub ? 1 : 0) << '\n';
         out << "lfe_gen=" << ipc::lfeGenToken(cfg.lfeGen) << '\n';
         out << "gaming=" << ipc::gamingToken(cfg.gaming) << '\n';

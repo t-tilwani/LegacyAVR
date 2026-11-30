@@ -188,12 +188,13 @@ public class ProfileStoreTests
     {
         var p = ProfileStore.Normalise(Samples.Full() with
         {
-            LfeResetSeconds = 0, BassDb = 40, MasterDb = 99, BufferMs = 3, GainsDb = new[] { 99.0, 0, 0, 0, 0, double.NaN },
+            LfeResetSeconds = 0, BassDb = 40, MasterDb = 99, BufferMs = 300, GainsDb = new[] { 99.0, 0, 0, 0, 0, double.NaN },
         });
         Assert.Equal(1.0, p.LfeResetSeconds);
         Assert.Equal(12.0, p.BassDb);
         Assert.Equal(12.0, p.MasterDb);
-        Assert.Equal(0, p.BufferMs);
+        Assert.Equal(0, p.BufferMs);                     // out of range (v1.7.0: 1..200 are valid, 3 ms too)
+        Assert.Equal(3, ProfileStore.Normalise(Samples.Full() with { BufferMs = 3 }).BufferMs);
         Assert.Equal(6.0, p.GainsDb![0]);
         Assert.Equal(0.0, p.GainsDb![5]);
     }
@@ -568,8 +569,8 @@ public class SettingResetTests
     {
         var f = new Fake();
         var r = new SettingResets();
-        r.Add("centre", "Centre steering", () => "85%", () => f.Centre == FactoryDefaults.CentreLevel, () => f.Centre = FactoryDefaults.CentreLevel);
-        r.Add("delay", "Surround delay", () => "12 ms", () => f.Delay == FactoryDefaults.SurroundDelayMs, () => f.Delay = FactoryDefaults.SurroundDelayMs);
+        r.Add("centre", "Centre steering", () => "40%", () => f.Centre == FactoryDefaults.CentreLevel, () => f.Centre = FactoryDefaults.CentreLevel);
+        r.Add("delay", "Surround delay", () => "0 ms", () => f.Delay == FactoryDefaults.SurroundDelayMs, () => f.Delay = FactoryDefaults.SurroundDelayMs);
         return (r, f);
     }
 
@@ -579,8 +580,8 @@ public class SettingResetTests
         var (r, f) = Make();
         string? asked = null;
         Assert.True(r.Reset("centre", q => { asked = q; return true; }));
-        Assert.Equal("Reset Centre steering to its default (85%)?", asked);
-        Assert.Equal(0.85, f.Centre);
+        Assert.Equal("Reset Centre steering to its default (40%)?", asked);
+        Assert.Equal(0.40, f.Centre);
         Assert.Equal(20.0, f.Delay);                     // untouched
     }
 
@@ -606,14 +607,14 @@ public class SettingResetTests
     [Fact]
     public void FactoryDefaultsMatchTheEngine()
     {
-        // engine/core/LiveParams.h and engine/win/ConfigStore.h
-        Assert.Equal(0.85, FactoryDefaults.CentreLevel);
+        // engine/core/LiveParams.h and engine/win/ConfigStore.h (v1.7.0 defaults)
+        Assert.Equal(0.40, FactoryDefaults.CentreLevel);
         Assert.Equal(0.30, FactoryDefaults.CentreFloor);
-        Assert.Equal(0.6, FactoryDefaults.DialogBoost);
+        Assert.Equal(0.50, FactoryDefaults.DialogBoost);
         Assert.Equal(0.8, FactoryDefaults.SurroundLevel);
-        Assert.Equal(12.0, FactoryDefaults.SurroundDelayMs);
+        Assert.Equal(0.0, FactoryDefaults.SurroundDelayMs);
         Assert.Equal(80.0, FactoryDefaults.LfeCrossoverHz);
-        Assert.Equal(-10.0, FactoryDefaults.LfeLevelDb);
+        Assert.Equal(0.0, FactoryDefaults.LfeLevelDb);
         Assert.Equal(0.0, FactoryDefaults.BassDb);
         Assert.Equal(0.0, FactoryDefaults.MasterDb);
     }

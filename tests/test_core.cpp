@@ -7,6 +7,8 @@
 #include "../engine/core/Dynamics.h"
 #include "../engine/core/FrequencyRange.h"
 #include "../engine/core/Iec61937.h"
+#include "../engine/core/LiveParams.h"
+#include "../engine/core/SpeakerDelay.h"
 #include "../engine/core/OutputPolicy.h"
 #include "../engine/core/SpscRing.h"
 #include "../engine/core/StatusText.h"
@@ -213,8 +215,11 @@ static void fillTone(Bus& b, double freq, float l, float r) {
 }
 
 TEST(Upmixer, CentredContentGoesToCentre) {
+    // Steering itself, at strong centre steering (v1.7.0: the default is 40 %, see below).
     Upmixer u;
-    u.configure(UpmixSettings{});
+    UpmixSettings strong;
+    strong.centreLevel = 0.85f;
+    u.configure(strong);
     Bus b(48000);
     fillTone(b, 1000, 0.5f, 0.5f);
     u.process(b.ptr.data(), b.buf[0].size(), UpmixMode::Upmix51);
@@ -247,9 +252,44 @@ TEST(Upmixer, LfeOnlyCarriesBass) {
     u.process(lo.ptr.data(), 48000, UpmixMode::Upmix31);
     u.reset();
     u.process(hi.ptr.data(), 48000, UpmixMode::Upmix31);
-    CHECK(lo.rms(LFE, 12000) > 0.08);         // ~-10 dB of 0.35 rms
+    CHECK(lo.rms(LFE, 12000) > 0.25);         // v1.7.0 default LFE level 0 dB: ~0.35 rms (was -10 dB)
     CHECK(hi.rms(LFE, 12000) < 0.001);
     CHECK(hi.rms(SL, 0) == 0.0);              // 3.1 mode: no surrounds
+}
+
+// v1.7.0 new-install defaults: centre steering 40 %, dialogue boost 50 %, surround delay 0 ms,
+// LFE crossover 80 Hz, LFE level 0 dB - the same in the upmixer, the live parameters and engine.cfg.
+TEST(Upmixer, DefaultsMatchEverywhere) {
+    const UpmixSettings s{};
+    CHECK_NEAR(s.centreLevel, 0.40, 1e-6);
+    CHECK_NEAR(s.dialogBoost, 0.50, 1e-6);
+    CHECK_NEAR(s.surroundDelayMs, 0.0, 1e-6);
+    CHECK_NEAR(s.lfeCrossoverHz, 80.0, 1e-6);
+    CHECK_NEAR(s.lfeLevelDb, 0.0, 1e-6);
+    const LiveParams p;
+    CHECK_NEAR(p.centreLevel.load(), s.centreLevel, 1e-6);
+    CHECK_NEAR(p.dialogBoost.load(), s.dialogBoost, 1e-6);
+    CHECK_NEAR(p.surroundDelayMs.load(), s.surroundDelayMs, 1e-6);
+    CHECK_NEAR(p.lfeCrossoverHz.load(), s.lfeCrossoverHz, 1e-6);
+    CHECK_NEAR(p.lfeLevelDb.load(), s.lfeLevelDb, 1e-6);
+    CHECK(p.upmixLfe.load());
+    CHECK_NEAR(p.midDb.load(), 0.0, 1e-6);
+    CHECK_NEAR(p.trebleDb.load(), 0.0, 1e-6);
+    const avr::win::EngineConfig c;
+    CHECK_NEAR(c.centreLevel, s.centreLevel, 1e-6);
+    CHECK_NEAR(c.dialogBoost, s.dialogBoost, 1e-6);
+    CHECK_NEAR(c.surroundDelayMs, s.surroundDelayMs, 1e-6);
+    CHECK_NEAR(c.lfeCrossoverHz, s.lfeCrossoverHz, 1e-6);
+    CHECK_NEAR(c.lfeLevelDb, s.lfeLevelDb, 1e-6);
+    CHECK(c.upmixLfe);
+    // At the 40 % default, centred content is shared between the centre and the fronts.
+    Upmixer u;
+    u.configure(s);
+    Bus b(48000);
+    fillTone(b, 1000, 0.5f, 0.5f);
+    u.process(b.ptr.data(), b.buf[0].size(), UpmixMode::Upmix51);
+    CHECK(b.rms(FC, 24000) > 0.15);
+    CHECK(b.rms(FL, 24000) > 0.15);
 }
 
 TEST(Dynamics, CompressorCurveAndLimiterCeiling) {
@@ -330,6 +370,10 @@ TEST(Ipc, V12Commands) {
     CHECK(parseRequest("SET_EXP_LFE_GEN 1").cmd == Cmd::SetExpLfeGen);  // v1.6.0
     CHECK(parseRequest("set_exp_lfe_fold 0").cmd == Cmd::SetExpLfeFold);
     CHECK(parseRequest("PLAY_CHIME").cmd == Cmd::PlayChime);
+    CHECK(parseRequest("SET_MID 2.5").cmd == Cmd::SetMid);            // v1.7.0
+    CHECK(parseRequest("SET_TREBLE -3").cmd == Cmd::SetTreble);
+    CHECK(parseRequest("SET_UPMIX_LFE 0").cmd == Cmd::SetUpmixLfe);
+    CHECK(parseRequest("set_delay 3 12.5").cmd == Cmd::SetDelay);
     CHECK(parseRequest("set_lfe_reset 30").cmd == Cmd::SetLfeReset);
     const auto g = parseRequest("GAME_DETECTED 1 \"Some Game.exe\"");
     CHECK(g.cmd == Cmd::GameDetected);
@@ -577,6 +621,28 @@ TEST(Config, LfeSettingsPersist) {
         CHECK(avr::win::loadConfig(file, c));
         CHECK_NEAR(c.lfeResetSeconds, loaded, 1e-4);
     }
+    // v1.7.0 keys: upmix LFE, mid / treble, per-speaker delay (clamped on load).
+    a.upmixLfe = false;
+    a.midDb = 2.5f;
+    a.trebleDb = -4.0f;
+    a.delayMs = {0.0f, 1.5f, 3.0f, 12.0f, 30.0f, 0.5f};
+    CHECK(avr::win::saveConfig(file, a));
+    EngineConfig v17;
+    CHECK(avr::win::loadConfig(file, v17));
+    CHECK(!v17.upmixLfe);
+    CHECK_NEAR(v17.midDb, 2.5, 1e-4);
+    CHECK_NEAR(v17.trebleDb, -4.0, 1e-4);
+    for (size_t i = 0; i < kBusChannels; ++i) CHECK_NEAR(v17.delayMs[i], a.delayMs[i], 1e-4);
+    {
+        std::ofstream out(file, std::ios::trunc);
+        out << "delay2_ms=99\nmid_db=40\nbuffer_ms=1\n";     // out of range (buffer 1 ms is valid since 1.7)
+    }
+    EngineConfig clamped;
+    CHECK(avr::win::loadConfig(file, clamped));
+    CHECK_NEAR(clamped.delayMs[2], 30.0, 1e-4);
+    CHECK_NEAR(clamped.midDb, 12.0, 1e-4);
+    CHECK_EQ(clamped.bufferMs, 1u);
+    CHECK(clamped.upmixLfe);                                 // absent key = on (the 1.6 behaviour)
     std::error_code ec;
     fs::remove(file, ec);
 }
@@ -746,4 +812,75 @@ TEST(Config, EqSettingsPersist) {
     CHECK_NEAR(c.eq.bands[avr::LFE][4].q, 4.0, 1e-3);
     std::error_code ec;
     fs::remove(file, ec);
+}
+
+// ============================================================================ v1.7.0
+
+TEST(StatusText, UpmixLfeSwitchedOff) {
+    // OutputShape{bitstream, channels, lfeOut, lfeFolded, noSub, genEnabled, foldOptional, upmixLfe}
+    const OutputShape on{true, 6, true, false, false, false, false, true};
+    const OutputShape off{true, 5, false, false, false, false, false, false};
+    const OutputShape off31{true, 3, false, false, false, false, false, false};
+    const auto has = [](const std::string& s, const char* part) { return s.find(part) != std::string::npos; };
+    CHECK(has(processingText(ProcessingState::StereoUpmix51, kMaskStereo, on, false), "5.1 upmix"));
+    CHECK(has(processingText(ProcessingState::StereoUpmix51, kMaskStereo, off, false), "5.0 upmix"));
+    CHECK(has(processingText(ProcessingState::StereoUpmix31, kMaskStereo, off31, false), "3.0 upmix"));
+    CHECK(!has(processingText(ProcessingState::StereoUpmix31, kMaskStereo, off31, false), "3.1"));
+    CHECK(has(lfeStatusText(LfeStatus::UpmixOff, off, false, 0, 10, false), "switched off"));
+    CHECK_EQ(uint32_t(LfeStatus::UpmixOff), 8u);
+}
+
+TEST(Bass, MidAndTrebleGlideAndShape) {
+    BassManager bm;
+    bm.reset();
+    for (int i = 0; i < 20; ++i) { bm.setMidDb(9.0f); bm.setTrebleDb(-6.0f); }   // glide (1.5 dB per block)
+    CHECK_NEAR(bm.midDb(), 9.0, 1e-6);
+    CHECK_NEAR(bm.trebleDb(), -6.0, 1e-6);
+    bm.setMidDb(0.0f);
+    CHECK_NEAR(bm.midDb(), 7.5, 1e-6);                       // one step, not a jump
+    // Shape: +6 dB mid lifts 1 kHz by ~6 dB and leaves 50 Hz alone; +6 dB treble lifts 12 kHz
+    // and barely touches 1 kHz.
+    const auto gainAt = [](double hz, float mid, float treble) {
+        BassManager b;
+        b.reset();
+        for (int i = 0; i < 10; ++i) { b.setMidDb(mid); b.setTrebleDb(treble); }
+        Bus bus(48000);
+        fillTone(bus, hz, 0.25f, 0.25f);
+        const double before = bus.rms(FL, 24000);
+        b.applyBass(bus.ptr.data(), 48000);
+        return 20.0 * std::log10(bus.rms(FL, 24000) / before);
+    };
+    CHECK_NEAR(gainAt(1000, 6.0f, 0.0f), 6.0, 0.3);
+    CHECK(std::fabs(gainAt(50, 6.0f, 0.0f)) < 0.5);
+    CHECK(gainAt(16000, 0.0f, 6.0f) > 5.5);                   // RBJ shelf: +3 dB at 8 kHz, ~+5.9 dB at 16 kHz
+    CHECK(std::fabs(gainAt(1000, 0.0f, 6.0f)) < 0.5);
+}
+
+TEST(SpeakerDelay, DelaysOneChannelAndCrossfadesChanges) {
+    SpeakerDelay d;
+    d.prepare();
+    CHECK_EQ(SpeakerDelay::toSamples(10.0f), 480u);
+    CHECK_EQ(SpeakerDelay::toSamples(-1.0f), 0u);
+    CHECK_EQ(SpeakerDelay::toSamples(99.0f), uint32_t(kDelayMaxMs * 48.0f));
+    std::array<float, kBusChannels> ms{};
+    // Settle on 10 ms for FL first (the change is cross-faded during that block).
+    Bus warm(kBlockFrames);
+    ms[FL] = 10.0f;
+    d.process(warm.ptr.data(), kBlockFrames, ms);
+    CHECK_EQ(d.currentSamples(FL), 480u);
+    // An impulse on FL and FR at sample 100: FL comes out 480 samples later, FR unchanged.
+    Bus b(kBlockFrames);
+    b.buf[FL][100] = 1.0f;
+    b.buf[FR][100] = 1.0f;
+    d.process(b.ptr.data(), kBlockFrames, ms);
+    CHECK_NEAR(b.buf[FL][580], 1.0, 1e-6);
+    CHECK_NEAR(b.buf[FL][100], 0.0, 1e-6);
+    CHECK_NEAR(b.buf[FR][100], 1.0, 1e-6);
+    // A change is a cross-fade: no sample above the input level, nothing non-finite.
+    Bus c(kBlockFrames);
+    fillTone(c, 1000, 0.5f, 0.5f);
+    ms[FL] = 2.5f;
+    d.process(c.ptr.data(), kBlockFrames, ms);
+    for (float v : c.buf[FL]) CHECK(std::isfinite(v) && std::fabs(v) <= 0.5f + 1e-4f);
+    CHECK_EQ(d.currentSamples(FL), 120u);
 }

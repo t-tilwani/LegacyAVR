@@ -23,6 +23,7 @@ struct OutputShape {
     bool noSub = false;      // "Dedicated subwoofer" off
     bool genEnabled = false; // experimental LFE generation gate on
     bool foldOptional = false; // the fold is the user's experimental choice (the output could carry the LFE)
+    bool upmixLfe = true;    // v1.7.0: the Dynamic upmix creates an LFE (with a subwoofer)
 };
 
 // "5.0" from a speaker mask ("PCM 5.0" without the prefix).

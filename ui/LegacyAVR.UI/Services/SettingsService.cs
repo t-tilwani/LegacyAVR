@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -31,6 +32,14 @@ public sealed class UiSettings
     // ---- v1.6.0
     /// <summary>Short chime when audio starts with the app and after a successful input change (default on).</summary>
     public bool ActivationChime { get; set; } = true;
+
+    // ---- v1.7.0
+    /// <summary>System-wide keyboard shortcuts (off by default).</summary>
+    public bool GlobalHotkeys { get; set; }
+    /// <summary>Shortcut per action name ("MuteAll" -> "Ctrl+Alt+M"); "" = not used. Missing = default.</summary>
+    public Dictionary<string, string>? Hotkeys { get; set; }
+    /// <summary>Ask GitHub for a newer release when LegacyAVR starts (off by default).</summary>
+    public bool CheckUpdatesAtStartup { get; set; }
 
     // ---- read from older versions only (kept so a downgrade still finds them)
     public string? LastPreset { get; set; }

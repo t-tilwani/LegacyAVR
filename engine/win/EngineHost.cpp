@@ -224,6 +224,10 @@ void EngineHost::applyLiveParams() noexcept {
     params_.lfeCrossoverHz = cfg_.lfeCrossoverHz;
     params_.lfeLevelDb = cfg_.lfeLevelDb;
     params_.bassDb = cfg_.bassDb;
+    params_.midDb = cfg_.midDb;
+    params_.trebleDb = cfg_.trebleDb;
+    params_.upmixLfe = cfg_.upmixLfe;
+    for (size_t c = 0; c < kBusChannels; ++c) params_.delayMs[c] = cfg_.delayMs[c];
     params_.lfeGenMode = static_cast<uint32_t>(cfg_.lfeGen);
     params_.gameLfeGen = cfg_.gameLfeGen;
     params_.lfeFold = cfg_.lfeFold;
@@ -732,7 +736,7 @@ void EngineHost::publishTelemetry() noexcept {
         b.outBitrate = cc.bitstream() ? normaliseBitrate(cc.codec, cc.bitrate, b.outChannels) : 0;
         const OutputShape shape{cc.bitstream(), cc.bitstream() ? int(b.outChannels) : int(cc.pcmChannels),
                                 s.lfeChannelOut.load(), s.lfeFolded.load(), !cc.dedicatedSub, cfg.expLfeGen,
-                                s.lfeFoldOptional.load()};
+                                s.lfeFoldOptional.load(), params_.upmixLfe.load()};
         if (!shape.lfeOut) flags2 |= ipc::TF2_NoLfeOutput;
         if (shape.lfeFolded) flags2 |= ipc::TF2_LfeFolded;
         if (s.chimeActive.load()) flags2 |= ipc::TF2_ChimePlaying;
@@ -889,6 +893,10 @@ std::string EngineHost::stateDump() {
     r.kv("service_mode", opts_.serviceMode ? "1" : "0");
     r.kv("audio_enabled", audioEnabled_ ? "1" : "0");
     r.kv("bass_db", std::format("{:.1f}", c.bassDb));
+    r.kv("mid_db", std::format("{:.1f}", c.midDb));
+    r.kv("treble_db", std::format("{:.1f}", c.trebleDb));
+    r.kv("upmix_lfe", c.upmixLfe ? "1" : "0");
+    for (size_t i = 0; i < kBusChannels; ++i) r.kv(std::format("delay{}_ms", i), std::format("{:.1f}", c.delayMs[i]));
     r.kv("dedicated_sub", c.dedicatedSub ? "1" : "0");
     r.kv("lfe_gen", ipc::lfeGenToken(c.lfeGen));
     r.kv("gaming", ipc::gamingToken(c.gaming));
@@ -982,7 +990,7 @@ std::string EngineHost::handleCommand(const std::string& line) {
         }
         case Cmd::SetBufferMs: {
             const auto v = need(1) ? ipc::parseInt(a[0]) : std::nullopt;
-            if (!v || (*v != 0 && (*v < 5 || *v > 200))) return bad("0 (automatic) or 5..200");
+            if (!v || *v < 0 || *v > 200) return bad("0 (automatic) or 1..200");
             { std::lock_guard lk(cfgMutex_); cfg_.bufferMs = uint32_t(*v); }
             markDirty();
             requestRestart("buffer changed");
@@ -1082,6 +1090,37 @@ std::string EngineHost::handleCommand(const std::string& line) {
             const float db = std::clamp(*v, kBassMinDb, kBassMaxDb);
             { std::lock_guard lk(cfgMutex_); cfg_.bassDb = db; }
             params_.bassDb = db;
+            markDirty();
+            return ok();
+        }
+        case Cmd::SetMid:      // v1.7.0 tone controls: live, glided like Bass
+        case Cmd::SetTreble: {
+            const auto v = need(1) ? ipc::parseFloat(a[0]) : std::nullopt;
+            if (!v) return bad("dB required (-12..12)");
+            const float db = std::clamp(*v, kBassMinDb, kBassMaxDb);
+            {
+                std::lock_guard lk(cfgMutex_);
+                (req.cmd == Cmd::SetMid ? cfg_.midDb : cfg_.trebleDb) = db;
+            }
+            (req.cmd == Cmd::SetMid ? params_.midDb : params_.trebleDb) = db;
+            markDirty();
+            return ok();
+        }
+        case Cmd::SetUpmixLfe: {   // v1.7.0: live - the 3.0 / 5.0 and 3.1 / 5.1 encoders are all open
+            const auto b = need(1) ? ipc::parseBool(a[0]) : std::nullopt;
+            if (!b) return bad("0|1");
+            { std::lock_guard lk(cfgMutex_); cfg_.upmixLfe = *b; }
+            params_.upmixLfe = *b;
+            markDirty();
+            return ok();
+        }
+        case Cmd::SetDelay: {      // v1.7.0 per-speaker delay: live, cross-faded
+            const auto ch = need(2) ? ipc::parseInt(a[0]) : std::nullopt;
+            const auto v = need(2) ? ipc::parseFloat(a[1]) : std::nullopt;
+            if (!ch || !v || *ch < 0 || *ch >= static_cast<long long>(kBusChannels) || !(*v >= 0.0f && *v <= kDelayMaxMs))
+                return bad("<0-5> <0..30 ms>");
+            { std::lock_guard lk(cfgMutex_); cfg_.delayMs[size_t(*ch)] = *v; }
+            params_.delayMs[size_t(*ch)] = *v;
             markDirty();
             return ok();
         }

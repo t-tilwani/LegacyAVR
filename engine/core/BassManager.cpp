@@ -10,6 +10,8 @@ namespace avr {
 
 void BassManager::reset() noexcept {
     for (auto& b : shelf_) b.reset();
+    for (auto& b : mid_.f) b.reset();
+    for (auto& b : treble_.f) b.reset();
     genLp_.reset();
     genGain_ = 0.0f;
     foldLp_.reset();
@@ -33,12 +35,44 @@ void BassManager::setBassDb(float target) noexcept {
     for (auto& b : shelf_) b.set(c);         // state kept: changing the knob does not click
 }
 
-void BassManager::applyBass(float* const* bus, size_t frames) noexcept {
-    if (!bassActive_) return;
-    for (size_t c = 0; c < kBusChannels; ++c) {
-        shelf_[c].process(bus[c], frames);
-        shelf_[c].sanitize();
+void BassManager::setMidDb(float target) noexcept { setTone(mid_, ToneKind::Mid, target); }
+void BassManager::setTrebleDb(float target) noexcept { setTone(treble_, ToneKind::Treble, target); }
+
+void BassManager::setTone(ToneBand& band, ToneKind kind, float target) noexcept {
+    // Same glide as the bass shelf: <= kBassStepDb per block, so big jumps never thump.
+    target = std::clamp(target, kBassMinDb, kBassMaxDb);
+    const float d = target - band.db;
+    const float db = std::fabs(d) <= kBassStepDb ? target : band.db + (d > 0 ? kBassStepDb : -kBassStepDb);
+    if (db == band.db && (band.active || db == 0.0f)) return;
+    band.db = db;
+    band.active = std::fabs(db) >= 0.05f;
+    if (!band.active) {
+        for (auto& b : band.f) b.reset();
+        return;
     }
+    const auto c = kind == ToneKind::Mid
+        ? BiquadCoeffs::peaking(double(kBusRate), double(kMidHz), double(db), double(kMidQ))
+        : BiquadCoeffs::highShelf(double(kBusRate), double(kTrebleShelfHz), double(db));
+    for (auto& b : band.f) b.set(c);
+}
+
+void BassManager::applyTone(ToneBand& band, float* const* bus, size_t frames) noexcept {
+    if (!band.active) return;
+    for (size_t c = 0; c < kBusChannels; ++c) {
+        band.f[c].process(bus[c], frames);
+        band.f[c].sanitize();
+    }
+}
+
+void BassManager::applyBass(float* const* bus, size_t frames) noexcept {
+    if (bassActive_) {
+        for (size_t c = 0; c < kBusChannels; ++c) {
+            shelf_[c].process(bus[c], frames);
+            shelf_[c].sanitize();
+        }
+    }
+    applyTone(mid_, bus, frames);
+    applyTone(treble_, bus, frames);
 }
 
 void BassManager::setGenerator(float crossoverHz, float levelDb) noexcept {

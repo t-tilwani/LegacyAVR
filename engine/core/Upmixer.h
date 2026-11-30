@@ -20,13 +20,13 @@
 namespace avr {
 
 struct UpmixSettings {
-    float centreLevel = 0.85f;      // 0..1 maximum centre steering
+    float centreLevel = 0.40f;      // 0..1 maximum centre steering (v1.7.0 default; was 0.85)
     float centreFloor = 0.30f;      // 0..1 fraction of centreLevel always present (stops "pumping")
-    float dialogBoost = 0.6f;       // 0..1 extra centre steering when speech is detected
+    float dialogBoost = 0.50f;      // 0..1 extra centre steering when speech is detected (v1.7.0: was 0.6)
     float surroundLevel = 0.8f;     // 0..1
-    float surroundDelayMs = 12.0f;  // Haas delay for surrounds (0..25 ms)
+    float surroundDelayMs = 0.0f;   // Haas delay for surrounds (0..25 ms; v1.7.0 default 0, was 12)
     float lfeCrossoverHz = 80.0f;   // LR4 crossover
-    float lfeLevelDb = -10.0f;
+    float lfeLevelDb = 0.0f;        // v1.7.0 default 0 dB (was -10)
 };
 
 class Upmixer {

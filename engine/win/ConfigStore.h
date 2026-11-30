@@ -19,19 +19,22 @@ struct EngineConfig {
     uint32_t bitrate = 640000;
     OutputMode outputMode = OutputMode::Exclusive;
     uint32_t bufferMs = 0;          // output safety margin, 0 = automatic (lowest safe) - v1.2.0
+                                    // v1.7.0: 1..200 ms; below the safe floor is honoured (may crackle)
     UpmixMode upmix = UpmixMode::Upmix51;
     bool stereoAs20 = true;
     bool nightMode = false;
     float masterDb = 0.0f;
     std::array<float, kBusChannels> gainDb{};
     std::array<bool, kBusChannels> mute{};
-    float centreLevel = 0.85f;
+    // v1.7.0 new-install defaults (a saved file keeps its own values - every key is written):
+    // centre 0.40 (was 0.85), dialogue 0.50 (0.6), surround delay 0 ms (12), LFE level 0 dB (-10).
+    float centreLevel = 0.40f;
     float centreFloor = 0.30f;
-    float dialogBoost = 0.6f;
+    float dialogBoost = 0.50f;
     float surroundLevel = 0.8f;
-    float surroundDelayMs = 12.0f;
+    float surroundDelayMs = 0.0f;
     float lfeCrossoverHz = 80.0f;
-    float lfeLevelDb = -10.0f;
+    float lfeLevelDb = 0.0f;
     // v1.2.0
     float bassDb = 0.0f;
     bool dedicatedSub = true;       // "Dedicated subwoofer": false = no subwoofer
@@ -53,6 +56,11 @@ struct EngineConfig {
     // unchanged but not honoured while off.
     bool expLfeGen = false;
     bool expLfeFold = false;
+    // v1.7.0
+    bool upmixLfe = true;           // the Dynamic 3.1 / 5.1 upmix creates an LFE (with a subwoofer)
+    float midDb = 0.0f;             // tone controls next to bassDb (replaced by Custom EQ)
+    float trebleDb = 0.0f;
+    std::array<float, kBusChannels> delayMs{};   // per-speaker delay, 0..30 ms
 };
 
 // Defaults a file written by an older version implies for keys it does not contain (v1.5.0

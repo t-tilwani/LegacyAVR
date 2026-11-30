@@ -29,6 +29,7 @@ public partial class App : System.Windows.Application
     private MainViewModel? _vm;
     private MainWindow? _window;
     private TrayIconService? _tray;
+    private GlobalHotkeys? _hotkeys;   // v1.7.0
 
     public static bool IsExiting { get; private set; }
 
@@ -99,11 +100,29 @@ public partial class App : System.Windows.Application
         };
         _tray.ExitRequested += async (_, _) => await ExitApplicationAsync();
         _vm.ProfilesChanged += (_, _) => _tray.SetProfiles(_profiles.Profiles, _settings.Settings.LastProfile);
+        // v1.7.0 tray quick controls: master volume and upmixing mode
+        _tray.MasterStepRequested += (_, d) => _vm.StepMaster(d);
+        _tray.UpmixSelected += (_, k) => _vm.SelectUpmixKind(k);
+        void RefreshTrayUpmix() => _tray.SetUpmixOptions(_vm.UpmixOptions.Select(o => (o.Value, o.Label)), _vm.SelectedUpmix?.Value);
+        _tray.UpdateMaster(_vm.MasterDb, _vm.IsEngineUp);
+        RefreshTrayUpmix();
         _vm.PropertyChanged += (_, a) =>
         {
             if (a.PropertyName is nameof(MainViewModel.TrayTooltip) or nameof(MainViewModel.MuteAll))
                 _tray.UpdateStatus(_vm.TrayTooltip, _vm.MuteAll);
+            if (a.PropertyName is nameof(MainViewModel.MasterDb) or nameof(MainViewModel.IsEngineUp))
+                _tray.UpdateMaster(_vm.MasterDb, _vm.IsEngineUp);
+            if (a.PropertyName is nameof(MainViewModel.UpmixOptions) or nameof(MainViewModel.SelectedUpmix))
+                RefreshTrayUpmix();
         };
+        _vm.UpdateFound += (_, msg) => _tray.ShowBalloon("LegacyAVR update", msg);
+
+        // v1.7.0 global hotkeys (off by default; Engine Settings)
+        _hotkeys = new GlobalHotkeys();
+        _hotkeys.Pressed += async (_, action) => await OnHotkeyAsync(action);
+        void ApplyHotkeys() { if (_hotkeys != null) _vm.SetHotkeyProblems(_hotkeys.Apply(_vm.ActiveHotkeys())); }
+        _vm.HotkeysChanged += (_, _) => ApplyHotkeys();
+        ApplyHotkeys();
 
         _window.ClosedToTray += (_, _) =>
         {
@@ -163,6 +182,29 @@ public partial class App : System.Windows.Application
         _eqWindow.Show();
     }
 
+    /// <summary>v1.7.0: a global shortcut was pressed.</summary>
+    private async Task OnHotkeyAsync(HotkeyAction action)
+    {
+        if (_vm is null || IsExiting) return;
+        switch (action)
+        {
+            case HotkeyAction.MuteAll:
+                _vm.MuteAll = !_vm.MuteAll;
+                break;
+            case HotkeyAction.VolumeUp:
+                _vm.StepMaster(TrayIconService.MasterStepDb);
+                break;
+            case HotkeyAction.VolumeDown:
+                _vm.StepMaster(-TrayIconService.MasterStepDb);
+                break;
+            case HotkeyAction.NextProfile:
+            case HotkeyAction.PreviousProfile:
+                var msg = await _vm.CycleProfileAsync(action == HotkeyAction.NextProfile ? 1 : -1);
+                _tray?.ShowBalloon("LegacyAVR", msg);
+                break;
+        }
+    }
+
     private void ShowDashboard()
     {
         if (_window is null) return;
@@ -180,6 +222,7 @@ public partial class App : System.Windows.Application
         IsExiting = true;
         if (_settings?.Settings.StopEngineOnExit == true && _vm?.IsServiceMode == false && _client != null)
             await _client.SendAsync("SHUTDOWN");   // the service ignores this by design
+        _hotkeys?.Dispose();
         _vm?.Dispose();
         _tray?.Dispose();
         _reader?.Dispose();
@@ -204,6 +247,7 @@ public partial class App : System.Windows.Application
             catch (Exception) { /* the engine is not answering - it is killed below */ }
         }
         _eqWindow?.Close();
+        _hotkeys?.Dispose();
         _vm?.Dispose();
         _reader?.Dispose();
         _client?.Dispose();
@@ -222,6 +266,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _hotkeys?.Dispose();
         _tray?.Dispose();
         _instanceMutex?.Dispose();
         base.OnExit(e);

@@ -68,6 +68,8 @@ Request parseRequest(std::string_view line) {
         {"SET_LFE_FOLD", Cmd::SetLfeFold},
         {"SET_EXP_LFE_GEN", Cmd::SetExpLfeGen}, {"SET_EXP_LFE_FOLD", Cmd::SetExpLfeFold},
         {"PLAY_CHIME", Cmd::PlayChime},
+        {"SET_MID", Cmd::SetMid}, {"SET_TREBLE", Cmd::SetTreble}, {"SET_UPMIX_LFE", Cmd::SetUpmixLfe},
+        {"SET_DELAY", Cmd::SetDelay},
         {"SET_EQ", Cmd::SetEq}, {"SET_EQ_CHANNEL", Cmd::SetEqChannel}, {"SET_EQ_BAND", Cmd::SetEqBand},
         {"RESET_EQ_CHANNEL", Cmd::ResetEqChannel}, {"SET_AUDITION", Cmd::SetAudition},
     };

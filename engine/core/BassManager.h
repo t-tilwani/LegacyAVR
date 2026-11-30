@@ -1,6 +1,8 @@
 // LegacyAVR - bass handling on the 5.1 bus (v1.2.0).
 //
 //  * Bass control : RBJ low shelf at 120 Hz on all six channels (-12 .. +12 dB).
+//  * Mid / treble (v1.7.0): RBJ bell at 1 kHz (Q 0.7) and high shelf at 8 kHz, same range and
+//    glide as Bass; all three are replaced by Custom EQ (they glide to 0 dB while it is on).
 //  * LFE generation ("5.0 -> 5.1", separate from the stereo upmixer): an LR4 low-pass of
 //    the channel sum is written into the LFE plane when the source has no LFE of its
 //    own. The level ramps in (0.5 s) and out (0.3 s) so switching never clicks or jumps.
@@ -39,6 +41,12 @@ public:
     // Cheap: coefficients are only recomputed while it moves.
     void setBassDb(float target) noexcept;
     [[nodiscard]] float bassDb() const noexcept { return bassDb_; }
+    // v1.7.0 tone controls (same glide as bass).
+    void setMidDb(float target) noexcept;
+    void setTrebleDb(float target) noexcept;
+    [[nodiscard]] float midDb() const noexcept { return mid_.db; }
+    [[nodiscard]] float trebleDb() const noexcept { return treble_.db; }
+    // Applies bass, mid and treble (each only while it is not 0 dB).
     void applyBass(float* const* bus, size_t frames) noexcept;
 
     // Generator settings (crossover + level shared with the upmixer).
@@ -57,9 +65,19 @@ public:
     [[nodiscard]] float foldGain() const noexcept { return foldGain_; }
 
 private:
+    struct ToneBand {
+        std::array<Biquad, kBusChannels> f{};
+        float db = 0.0f;
+        bool active = false;
+    };
+    enum class ToneKind { Mid, Treble };
+    void setTone(ToneBand& band, ToneKind kind, float target) noexcept;
+    static void applyTone(ToneBand& band, float* const* bus, size_t frames) noexcept;
+
     std::array<Biquad, kBusChannels> shelf_{};
     float bassDb_ = 0.0f;
     bool bassActive_ = false;
+    ToneBand mid_, treble_;
 
     LinkwitzRiley4 genLp_;
     float genCrossover_ = -1.0f;

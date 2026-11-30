@@ -64,6 +64,14 @@ public sealed record Profile
     public double[]? GainsDb { get; init; }
     public bool[]? Mutes { get; init; }
     public EqSettings? Eq { get; init; }
+    // v1.7.0 - optional, like LfeFold: profiles saved before 1.7 do not have them and stay
+    // complete (the current values are kept when such a profile is applied).
+    /// <summary>The Dynamic upmix creates an LFE (with a subwoofer).</summary>
+    public bool? UpmixLfe { get; init; }
+    public double? MidDb { get; init; }
+    public double? TrebleDb { get; init; }
+    /// <summary>Per-speaker delay in ms (FL FR C LFE SL SR), 0..30.</summary>
+    public double[]? DelaysMs { get; init; }
 
     /// <summary>True when every setting is stored (anything saved by 1.4).</summary>
     [JsonIgnore]
@@ -300,9 +308,13 @@ public sealed class ProfileStore
     public static Profile Normalise(Profile p) => p with
     {
         Name = p.Name.Trim(),
-        BufferMs = p.BufferMs is int ms ? (ms is 0 or (>= 5 and <= 200) ? ms : 0) : null,
+        BufferMs = p.BufferMs is int ms ? (ms is >= 0 and <= 200 ? ms : 0) : null,   // v1.7.0: 1..200 (was 5..200)
         LfeResetSeconds = p.LfeResetSeconds is double r ? FactoryDefaults.ClampLfeReset(r) : null,
         BassDb = p.BassDb is double b ? Math.Clamp(b, -12, 12) : null,
+        MidDb = p.MidDb is double md && double.IsFinite(md) ? Math.Clamp(md, -12, 12) : null,
+        TrebleDb = p.TrebleDb is double td && double.IsFinite(td) ? Math.Clamp(td, -12, 12) : null,
+        DelaysMs = p.DelaysMs is { Length: 6 } dl
+            ? dl.Select(v => double.IsFinite(v) ? Math.Clamp(v, 0, FactoryDefaults.SpeakerDelayMaxMs) : 0).ToArray() : null,
         CentreLevel = Clamp01(p.CentreLevel),
         CentreFloor = Clamp01(p.CentreFloor),
         DialogBoost = Clamp01(p.DialogBoost),
@@ -360,6 +372,7 @@ public sealed class ProfileStore
         if (!string.IsNullOrEmpty(switchToDeviceId)) c.Add($"SET_OUTPUT_DEVICE {Proto.Quote(switchToDeviceId)}");
         if (p.DedicatedSub is bool sub) c.Add($"SET_SUB {(sub ? 1 : 0)}");
         if (p.Upmix is { } up) c.Add($"SET_UPMIX {UpmixToken(up)}");
+        if (p.UpmixLfe is bool ulfe) c.Add($"SET_UPMIX_LFE {(ulfe ? 1 : 0)}");
         if (p.StereoAs20 is bool s20) c.Add($"SET_STEREO_AS_20 {(s20 ? 1 : 0)}");
         if (p.NightMode is bool night) c.Add($"SET_NIGHT_MODE {(night ? 1 : 0)}");
         if (p.OutputMode is { } om) c.Add($"SET_OUTPUT_MODE {(om == OutputModeKind.Shared ? "SHARED" : "EXCLUSIVE")}");
@@ -373,6 +386,8 @@ public sealed class ProfileStore
         if (p.LfeResetSeconds is double reset) c.Add($"SET_LFE_RESET {F(FactoryDefaults.ClampLfeReset(reset))}");
         if (p.LfeFold is bool fold) c.Add($"SET_LFE_FOLD {(fold ? 1 : 0)}");
         if (p.BassDb is double bass) c.Add($"SET_BASS {F(Math.Clamp(bass, -12, 12))}");
+        if (p.MidDb is double mid) c.Add($"SET_MID {F(Math.Clamp(mid, -12, 12))}");
+        if (p.TrebleDb is double treble) c.Add($"SET_TREBLE {F(Math.Clamp(treble, -12, 12))}");
         if (p.LfeCrossoverHz is double xo) c.Add($"SET_UPMIX_PARAM LFE_XOVER {F(xo)}");
         if (p.LfeLevelDb is double ll) c.Add($"SET_UPMIX_PARAM LFE_LEVEL {F(ll)}");
         if (p.CentreLevel is double ce) c.Add($"SET_UPMIX_PARAM CENTRE {F(ce)}");
@@ -385,6 +400,7 @@ public sealed class ProfileStore
         {
             if (p.GainsDb is { Length: 6 }) c.Add($"SET_GAIN {i} {F(p.GainsDb[i])}");
             if (p.Mutes is { Length: 6 }) c.Add($"SET_MUTE {i} {(p.Mutes[i] ? 1 : 0)}");
+            if (p.DelaysMs is { Length: 6 }) c.Add($"SET_DELAY {i} {F(Math.Clamp(p.DelaysMs[i], 0, FactoryDefaults.SpeakerDelayMaxMs))}");
         }
         if (p.Eq is { } eq)
         {

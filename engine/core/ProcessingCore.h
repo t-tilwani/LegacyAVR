@@ -38,6 +38,7 @@
 #include "LiveParams.h"
 #include "Meter.h"
 #include "Resampler.h"
+#include "SpeakerDelay.h"
 #include "SpscRing.h"
 #include "TestSignals.h"
 #include "Types.h"
@@ -90,7 +91,9 @@ struct CoreConfig {
 // all use the same numbers.
 struct QueueSizing {
     uint32_t floorFrames = 0;    // lowest safe cushion beyond the block
-    uint32_t marginFrames = 0;   // cushion actually used = max(user margin, floor)
+    uint32_t marginFrames = 0;   // cushion actually used: the floor for "automatic" (bufferMs 0),
+                                 // otherwise the user's margin - v1.7.0: even below the floor
+                                 // (lower latency, may crackle; the dashboard warns)
     uint32_t targetFrames = 0;   // post-push ring fill the drift loop holds
 };
 [[nodiscard]] QueueSizing queueSizing(uint32_t bufferMs, uint32_t renderPeriodFrames,
@@ -171,7 +174,10 @@ public:
     [[nodiscard]] IecType encoderIecType() const noexcept { return encIec_; }
     [[nodiscard]] int encoderDelaySamples() const noexcept { return encMain_.delaySamples(); }
     [[nodiscard]] int encoderMainChannels() const noexcept { return encMain_.channels(); }
-    [[nodiscard]] int encoderThreeChannels() const noexcept { return enc3_.isOpen() ? enc3_.channels() : 0; }
+    // v1.7.0: 3.0 and 3.1 encoders (the upmix's LFE can be switched off live).
+    [[nodiscard]] int encoderThreeChannels() const noexcept { return enc31_.isOpen() ? 4 : enc3_.isOpen() ? 3 : 0; }
+    [[nodiscard]] bool encoderThreeZeroOpen() const noexcept { return enc3_.isOpen(); }
+    [[nodiscard]] const SpeakerDelay& speakerDelay() const noexcept { return delay_; }
     [[nodiscard]] bool encoderFiveOpen() const noexcept { return enc5_.isOpen(); }
     [[nodiscard]] const ActivationChime& chime() const noexcept { return chime_; }
     [[nodiscard]] double resamplerDelayMs() const noexcept { return resampler_.delayMs(); }
@@ -214,10 +220,13 @@ private:
     Resampler resampler_;
     DriftController drift_;
     // encMain_: multichannel, 5.1 (5.0 only without a subwoofer and without an input LFE);
-    // enc2_: stereo kept as 2.0; enc3_ (v1.5.0, AC-3 / E-AC-3 only): 3.1 (3.0 without a
-    // subwoofer) for the stereo -> 3.x upmix; enc5_ (v1.6.0, no subwoofer only): 5.0 for the
-    // stereo -> 5.0 upmix and for the experimental LFE fold.
-    AudioEncoder encMain_, enc2_, enc3_, enc5_;
+    // enc2_: stereo kept as 2.0; enc3_ / enc31_ (AC-3 / E-AC-3 only): 3.0 and - with a
+    // subwoofer - 3.1 for the stereo -> 3.x upmix; enc5_ (v1.6.0; v1.7.0 also with a
+    // subwoofer): 5.0 for the stereo -> 5.0 upmix (no subwoofer, or the upmix's LFE switched
+    // off) and for the experimental LFE fold.
+    AudioEncoder encMain_, enc2_, enc3_, enc31_, enc5_;
+    SpeakerDelay delay_;                       // v1.7.0 per-speaker delay
+    std::array<float, kBusChannels> delayMs_{};
     ActivationChime chime_;
     uint32_t chimeSeen_ = 0;
     Iec61937Detector detector_;

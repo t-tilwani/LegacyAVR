@@ -42,7 +42,9 @@ std::string processingText(ProcessingState ps, uint32_t contentMask, const Outpu
     const std::string lay = layoutShort(contentMask);
     const bool srcLfe = (contentMask & SPK_LFE) != 0;
     const bool lfeCarried = o.lfeOut && !o.lfeFolded;            // an LFE channel with content in it
-    const char* upBed = o.noSub ? "5.0" : "5.1";                  // the upmix creates no LFE without a sub
+    // The upmix creates no LFE without a sub, nor when its LFE is switched off (v1.7.0).
+    const bool upLfe = !o.noSub && o.upmixLfe;
+    const char* upBed = upLfe ? "5.1" : "5.0";
     const char* streamBed = (o.channels == 6 && lfeCarried) ? "5.1" : "5.0";
     bool multichannel = false;
     bool upmixed = false;
@@ -52,7 +54,7 @@ std::string processingText(ProcessingState ps, uint32_t contentMask, const Outpu
         case ProcessingState::TestSignal: return "Test signal";
         case ProcessingState::StereoUpmix51: t = std::format("Stereo {} {} upmix", kArrow, upBed); upmixed = true; break;
         case ProcessingState::StereoUpmix31:
-            t = std::format("Stereo {} {} upmix", kArrow, o.noSub ? "3.0" : "3.1");
+            t = std::format("Stereo {} {} upmix", kArrow, upLfe ? "3.1" : "3.0");
             if (o.bitstream && o.channels >= 5) t += std::format(" (in a {} stream, surrounds silent)", streamBed);
             upmixed = true;
             break;
@@ -105,6 +107,7 @@ std::string lfeStatusText(LfeStatus st, const OutputShape& o, bool latch, float 
                                : std::format("Source LFE {} folded into front L/R (this output has no LFE channel)", kArrow);
             break;
         case LfeStatus::Dropped: t = "Source LFE discarded"; break;   // not produced since v1.6.0
+        case LfeStatus::UpmixOff: t = "Off - the upmix's LFE is switched off (Upmixing card)"; break;
         case LfeStatus::Generated:
             t = gameOverride ? "Generated (Game Mode, experimental)" : "Generated (LFE generation, experimental)";
             break;

@@ -189,7 +189,7 @@ public enum UpmixKind : uint { Passthrough = 0, Upmix31 = 1, Upmix51 = 2, PcmDir
 public enum OutputStatusKind : uint { Match = 0, FallbackShared = 1, BitstreamPassthrough = 2, StereoPcmDirect = 3, StoppedByUser = 4, Error = 5 }
 public enum TestSignalKind : uint { Off = 0, PinkNoise = 1, ChannelId = 2, CenterBleed = 3, LfeSweep = 4, PhaseCheck = 5 }
 public enum LfeGenKind : uint { Off = 0, Auto = 1, Always = 2 }
-public enum LfeStatusKind : uint { None = 0, Source = 1, Generated = 2, Upmixed = 3, Inhibited = 4, TestSignal = 5, Dropped = 6, Folded = 7 }
+public enum LfeStatusKind : uint { None = 0, Source = 1, Generated = 2, Upmixed = 3, Inhibited = 4, TestSignal = 5, Dropped = 6, Folded = 7, UpmixOff = 8 }
 public enum GamingKind : uint { Auto = 0, On = 1, Off = 2 }
 public enum ProcessingStateKind : uint
 {

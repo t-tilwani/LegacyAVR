@@ -99,6 +99,7 @@ enum class LfeStatus : uint32_t {
     Dropped = 6,     // v1.5.0 only (no longer produced: source LFE is never discarded since v1.6.0)
     Folded = 7,      // v1.6.0: the source's LFE is folded into FL/FR (output has no LFE channel,
                      //         or the experimental fold is on without a dedicated subwoofer)
+    UpmixOff = 8,    // v1.7.0: stereo is upmixed with a subwoofer, but the upmix's LFE is switched off
 };
 
 enum class StreamKind : uint32_t {
