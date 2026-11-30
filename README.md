@@ -22,10 +22,8 @@ disappeared from sound cards; LegacyAVR does the same job in software.
 > by Dolby Laboratories, DTS / Xperi, VB-Audio Software, Microsoft or any streaming service.
 > See [Trademarks](#trademarks).
 
-<!-- Screenshot placeholder - add the image as docs/images/main-window.png, then remove the comment markers:
 ![LegacyAVR dashboard](docs/images/main-window.png)
--->
-> *Screenshot coming soon: `docs/images/main-window.png` (dashboard), `docs/images/eq-dialog.png` (custom EQ).*
+
 
 ---
 
