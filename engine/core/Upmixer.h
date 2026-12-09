@@ -25,7 +25,7 @@ struct UpmixSettings {
     float dialogBoost = 0.50f;      // 0..1 extra centre steering when speech is detected (v1.7.0: was 0.6)
     float surroundLevel = 0.8f;     // 0..1
     float surroundDelayMs = 0.0f;   // Haas delay for surrounds (0..25 ms; v1.7.0 default 0, was 12)
-    float lfeCrossoverHz = 80.0f;   // LR4 crossover
+    float lfeCrossoverHz = 120.0f;  // LR4 crossover (v1.8.0 default; was 80)
     float lfeLevelDb = 0.0f;        // v1.7.0 default 0 dB (was -10)
 };
 

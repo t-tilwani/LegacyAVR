@@ -70,6 +70,10 @@ Request parseRequest(std::string_view line) {
         {"PLAY_CHIME", Cmd::PlayChime},
         {"SET_MID", Cmd::SetMid}, {"SET_TREBLE", Cmd::SetTreble}, {"SET_UPMIX_LFE", Cmd::SetUpmixLfe},
         {"SET_DELAY", Cmd::SetDelay},
+        {"SET_DELAY_ENABLED", Cmd::SetDelayEnabled}, {"SET_SUBBASS", Cmd::SetSubBass},
+        {"SET_UPMIX_HOLD", Cmd::SetUpmixHold}, {"SET_LAYOUT_RESET", Cmd::SetLayoutReset},
+        {"SET_CHIME_SOUND", Cmd::SetChimeSound}, {"SET_CHIME_LEVEL", Cmd::SetChimeLevel},
+        {"SET_EXP_DD71", Cmd::SetExpDd71},
         {"SET_EQ", Cmd::SetEq}, {"SET_EQ_CHANNEL", Cmd::SetEqChannel}, {"SET_EQ_BAND", Cmd::SetEqBand},
         {"RESET_EQ_CHANNEL", Cmd::ResetEqChannel}, {"SET_AUDITION", Cmd::SetAudition},
     };

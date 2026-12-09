@@ -2,6 +2,7 @@
 // FFmpeg decoders, and the full ProcessingCore (resampling, drift, passthrough).
 #include "TestFramework.h"
 
+#include "../engine/core/Eac3Frame.h"
 #include "../engine/core/Encoder.h"
 #include "../engine/core/Iec61937.h"
 #include "../engine/core/OutputPolicy.h"
@@ -769,6 +770,11 @@ TEST(Features, ProcessingStateReflectsTheSource) {
     CHECK_EQ(rig.core.stats.procState.load(), uint32_t(ProcessingState::StereoUpmix51));
     rig.run(800, 0xFF);                                    // real 7.1
     CHECK_EQ(rig.core.stats.procState.load(), uint32_t(ProcessingState::FoldDown71));
+    // v1.8.0: the reported layout holds every channel heard until the audio stops, so 3.1 that
+    // follows 7.1 without a pause is still shown as the 7.1 source...
+    rig.run(2000, 0b00001111);
+    CHECK_EQ(rig.core.stats.procState.load(), uint32_t(ProcessingState::FoldDown71));
+    rig.run(100, 0);                                       // ...until everything is silent (reset delay 0 ms)
     rig.run(2000, 0b00001111);                             // 3.1: discrete, never upmixed
     CHECK_EQ(rig.core.stats.procState.load(), uint32_t(ProcessingState::Discrete));
 }
@@ -831,7 +837,13 @@ TEST(LfeInhibit, NativeLfeStopsAutoGenerationForTheSession) {
     CHECK(rig.params.lfeInhibited.load());
     CHECK(lfeStatusOf(rig) == LfeStatus::Source);
     // The native LFE goes quiet again while the film continues: generation must NOT come
-    // back (v1.2 resumed it after the 1.5 s layout hold + 3 s confirmation).
+    // back (v1.2 resumed it after the 1.5 s layout hold + 3 s confirmation). v1.8.0: while the
+    // audio keeps playing the layout still holds the LFE, so it shows as the source's own.
+    rig.run(3000, k51QuietLfe);
+    CHECK(procOf(rig) == ProcessingState::Discrete);
+    CHECK(lfeStatusOf(rig) == LfeStatus::Source);
+    // After a pause the layout resets; the latch (10 s) still keeps generation off.
+    rig.run(100, 0);
     rig.run(8000, k51QuietLfe);
     CHECK(procOf(rig) == ProcessingState::Discrete);
     CHECK(rig.core.stats.lfeGenGain.load() == 0.0f);
@@ -957,6 +969,7 @@ TEST(LfeInhibit, OffAndAlwaysKeepTheirBehaviour) {
     always.params.expLfeGen = true;   // v1.6.0: generation is experimental
     CHECK(always.configure(true));
     always.run(1000, k51WithLfe);
+    always.run(100, 0);                                          // v1.8.0: a pause resets the held layout
     always.run(3000, k51QuietLfe);
     CHECK(procOf(always) == ProcessingState::LfeGen);
 }
@@ -996,6 +1009,7 @@ TEST(GameLfe, RespectsNativeLfeInhibit) {
     rig.params.gamingActive = true;
     CHECK(rig.configure(true));
     rig.run(1000, k51WithLfe);                                   // the game has its own LFE
+    rig.run(100, 0);                                             // v1.8.0: a pause resets the held layout
     rig.run(3000, k51QuietLfe);
     CHECK(procOf(rig) == ProcessingState::Discrete);
     CHECK(lfeStatusOf(rig) == LfeStatus::Inhibited);
@@ -1216,23 +1230,41 @@ TEST(Generation, OffByDefaultEvenWithASavedMode) {
     CHECK(rig.core.stats.lfeGenGain.load() == 0.0f);
 }
 
-TEST(Chime, PlaysOncePerRequestThroughTheFronts) {
+TEST(Chime, PlaysOncePerRequestOnEverySpeaker) {
+    // Default setup (Dynamic 5.1 upmix, subwoofer): the idle output is 5.1, so every speaker plays it.
+    // (With stereo kept as 2.0 or Lossless PCM 2.0 the output only has the front pair.)
     FeatureRig rig;
-    rig.params.upmixMode = static_cast<uint32_t>(UpmixMode::Passthrough);
     CHECK(rig.configure(true));
-    rig.run(500, 0);                                         // silence: nothing on the fronts
+    rig.run(500, 0);                                         // silence: nothing anywhere
     CHECK(rig.outRmsDb(FL) < -90.0f);
     rig.params.chimeRequest.fetch_add(1);
     rig.run(200, 0);
-    CHECK(rig.outRmsDb(FL) > -50.0f && rig.outRmsDb(FR) > -50.0f);
-    CHECK(rig.outRmsDb(FC) < -90.0f && rig.outRmsDb(SL) < -90.0f && rig.outRmsDb(LFE) < -90.0f);
+    // v1.8.0: every speaker at once (the LFE too, with a dedicated subwoofer).
+    for (size_t c : {size_t(FL), size_t(FR), size_t(FC), size_t(LFE), size_t(SL), size_t(SR)})
+        CHECK(rig.outRmsDb(c) > -50.0f);
     CHECK(rig.core.stats.chimeActive.load());
-    CHECK(rig.core.outputMeters.peak(FL) <= ActivationChime::kPeak * 1.05f);   // gentle level
+    CHECK(rig.core.outputMeters.peak(FL) <= ActivationChime::kPeak * 1.05f);   // default level, -24 dBFS
     rig.run(1500, 0);                                        // ~0.9 s long: over...
     CHECK(!rig.core.stats.chimeActive.load());
     const float after = rig.outRmsDb(FL);
     rig.run(1000, 0);                                        // ...and not repeated: the meter only decays
     CHECK(rig.outRmsDb(FL) < after - 10.0f);
+}
+
+TEST(Chime, NoLfeWithoutASubwooferAndLevelIsAdjustable) {
+    FeatureRig rig;
+    rig.params.chimeLevelDb = -12.0f;
+    rig.params.chimeSound = uint32_t(ChimeSound::Beep);
+    CHECK(rig.configure(false));
+    rig.run(300, 0);
+    rig.params.chimeRequest.fetch_add(1);
+    rig.run(100, 0);
+    CHECK(rig.outRmsDb(SL) > -40.0f);
+    CHECK(rig.outRmsDb(LFE) < -90.0f);                       // no subwoofer: the LFE stays silent
+    CHECK(rig.core.outputMeters.peak(FL) > dbToLin(-12.0f) * 0.9f);
+    CHECK(rig.core.outputMeters.peak(FL) <= dbToLin(-12.0f) * 1.05f);
+    rig.run(400, 0);                                         // the beep is 0.3 s long
+    CHECK(!rig.core.stats.chimeActive.load());
 }
 
 TEST(Chime, MuteAllSuppressesItAndOldRequestsAreNotReplayed) {
@@ -1247,15 +1279,21 @@ TEST(Chime, MuteAllSuppressesItAndOldRequestsAreNotReplayed) {
     CHECK(!rig.core.stats.chimeActive.load());
 }
 
-TEST(Chime, WaveformIsShortSoftAndEndsInSilence) {
+TEST(Chime, EverySoundIsShortSoftAndEndsInSilence) {
     ActivationChime c;
     c.prepare(48000.0);
-    CHECK_EQ(c.length(), size_t(0.9 * 48000));
-    float peak = 0.0f;
-    for (size_t i = 0; i < c.length(); ++i) peak = std::max(peak, std::fabs(c.sample(i)));
-    CHECK_NEAR(peak, ActivationChime::kPeak, 0.002);
-    CHECK(std::fabs(c.sample(0)) < 0.01f);                   // soft attack, no click
-    CHECK_NEAR(c.sample(c.length() - 1), 0.0, 1e-6);         // ends in exact silence
+    CHECK_EQ(c.length(), size_t(0.9 * 48000));               // the v1.6 chime keeps its length
+    for (uint32_t k = 0; k < uint32_t(ChimeSound::Count); ++k) {
+        const auto s = ChimeSound(k);
+        CHECK(c.length(s) > 0 && c.length(s) <= size_t(ActivationChime::kMaxLengthSec * 48000));
+        float peak = 0.0f;
+        for (size_t i = 0; i < c.length(s); ++i) peak = std::max(peak, std::fabs(c.sample(i, s)));
+        CHECK_NEAR(peak, 1.0, 0.01);                         // tables are normalised; the level is applied when mixed
+        CHECK(std::fabs(c.sample(0, s)) < 0.05f);            // soft start, no click
+        CHECK_NEAR(c.sample(c.length(s) - 1, s), 0.0, 1e-6); // ends in exact silence
+        CHECK(std::string(chimeSoundName(s)).size() > 3);
+    }
+    CHECK(clampChimeSound(99) == ChimeSound::TwoNote);
 }
 
 TEST(NoSub, FullScaleFoldDoesNotClip) {
@@ -1591,6 +1629,7 @@ TEST(SpeakerDelay, AppliesToTheCoreOutputWithoutChangingLevels) {
     plain.params.upmixMode = delayed.params.upmixMode = static_cast<uint32_t>(UpmixMode::Passthrough);
     delayed.params.delayMs[FL] = 12.0f;
     delayed.params.delayMs[SL] = 30.0f;
+    delayed.params.delayEnabled = true;                     // v1.8.0: the Speaker delay switch
     CHECK(plain.configure(true));
     CHECK(delayed.configure(true));
     plain.run(1500, 0b11000111);
@@ -1600,4 +1639,138 @@ TEST(SpeakerDelay, AppliesToTheCoreOutputWithoutChangingLevels) {
     CHECK_EQ(delayed.core.speakerDelay().currentSamples(FR), 0u);
     CHECK(std::fabs(delayed.outRmsDb(FL) - plain.outRmsDb(FL)) < 0.3f);   // a delay, not a level change
     CHECK(std::fabs(delayed.outRmsDb(SL) - plain.outRmsDb(SL)) < 0.3f);
+}
+
+// ===========================================================================
+// v1.8.0 - steadier layout, user-controlled upmix delay, LFE untouched, switches
+
+TEST(Layout, HeldUntilEverythingIsSilentThenReset) {
+    FeatureRig rig;
+    rig.params.upmixMode = static_cast<uint32_t>(UpmixMode::Passthrough);
+    CHECK(rig.configure(true));
+    const uint32_t five0 = 0b11000111;                       // FL FR FC SL SR
+    rig.run(1000, five0);
+    CHECK((rig.core.stats.contentMask.load() & SPK_LFE) == 0);
+    rig.run(1000, five0, 0b1000);                            // the source's LFE shows up
+    CHECK((rig.core.stats.contentMask.load() & SPK_LFE) != 0);
+    CHECK(lfeStatusOf(rig) == LfeStatus::Source);
+    rig.run(3000, five0);                                    // LFE quiet, audio still playing: stays 5.1
+    CHECK((rig.core.stats.contentMask.load() & SPK_LFE) != 0);
+    CHECK(lfeStatusOf(rig) == LfeStatus::Source);
+    rig.run(100, 0);                                         // all channels off: reset (default 0 ms)
+    CHECK_EQ(rig.core.stats.contentMask.load(), 0u);
+    rig.run(1000, five0);
+    CHECK((rig.core.stats.contentMask.load() & SPK_LFE) == 0);
+}
+
+TEST(Layout, ResetDelayIsHonoured) {
+    FeatureRig rig;
+    rig.params.upmixMode = static_cast<uint32_t>(UpmixMode::Passthrough);
+    rig.params.layoutResetMs = 2000;
+    CHECK(rig.configure(true));
+    rig.run(1000, 0b11000111, 0b1000);
+    rig.run(1000, 0);                                        // 1 s of silence: still held
+    CHECK((rig.core.stats.contentMask.load() & SPK_LFE) != 0);
+    rig.run(500, 0b11000111);                                // sound again restarts the silence timer
+    rig.run(1500, 0);
+    CHECK((rig.core.stats.contentMask.load() & SPK_LFE) != 0);
+    rig.run(700, 0);                                         // 2.2 s of silence: reset
+    CHECK_EQ(rig.core.stats.contentMask.load(), 0u);
+}
+
+TEST(Layout, UpmixDelayIsUserControlled) {
+    FeatureRig rig;
+    rig.params.upmixMode = static_cast<uint32_t>(UpmixMode::Upmix51);
+    CHECK(rig.configure(true));
+    rig.run(1000, 0b11000111);                               // a 5.0 source...
+    rig.run(1000, 0b11);                                     // ...then stereo: default 1.5 s before upmixing
+    CHECK(procOf(rig) != ProcessingState::StereoUpmix51);
+    rig.run(1000, 0b11);
+    CHECK(procOf(rig) == ProcessingState::StereoUpmix51);
+    rig.params.upmixHoldMs = 0;                              // upmix as soon as the surrounds stop
+    rig.run(1000, 0b11000111);
+    CHECK(procOf(rig) != ProcessingState::StereoUpmix51);
+    rig.run(150, 0b11);
+    CHECK(procOf(rig) == ProcessingState::StereoUpmix51);
+    rig.params.upmixHoldMs = 5000;
+    rig.run(1000, 0b11000111);
+    rig.run(3000, 0b11);
+    CHECK(procOf(rig) != ProcessingState::StereoUpmix51);
+    rig.run(2500, 0b11);
+    CHECK(procOf(rig) == ProcessingState::StereoUpmix51);
+}
+
+TEST(Lfe, SourceLfeIsNotFilteredWhenNotUpmixing) {
+    // A 1 kHz tone in a 5.1 source's LFE must come out as loud as the same tone on FL: the
+    // LFE crossover only shapes the LFE the upmix creates, never a source's own LFE.
+    FeatureRig rig;
+    rig.params.upmixMode = static_cast<uint32_t>(UpmixMode::Upmix51);
+    CHECK(rig.configure(true));
+    rig.run(1500, 0b11001111);
+    CHECK(procOf(rig) == ProcessingState::Discrete);
+    CHECK(std::fabs(rig.outRmsDb(LFE) - rig.outRmsDb(FL)) < 0.5f);
+    rig.params.lfeCrossoverHz = 40.0f;
+    rig.params.upmixRevision.fetch_add(1);
+    rig.run(1000, 0b11001111);
+    CHECK(std::fabs(rig.outRmsDb(LFE) - rig.outRmsDb(FL)) < 0.5f);
+    // Without a subwoofer the source LFE is still passed through unfiltered.
+    FeatureRig noSub;
+    noSub.params.upmixMode = static_cast<uint32_t>(UpmixMode::Upmix51);
+    CHECK(noSub.configure(false));
+    noSub.run(1500, 0b11001111);
+    CHECK(std::fabs(noSub.outRmsDb(LFE) - noSub.outRmsDb(FL)) < 0.5f);
+}
+
+TEST(SpeakerDelay, SwitchOffMeansNoDelay) {
+    FeatureRig rig;
+    rig.params.upmixMode = static_cast<uint32_t>(UpmixMode::Passthrough);
+    rig.params.delayMs[FL] = 12.0f;                          // saved, but the switch is off (default)
+    CHECK(rig.configure(true));
+    rig.run(500, 0b11000111);
+    CHECK_EQ(rig.core.speakerDelay().currentSamples(FL), 0u);
+    rig.params.delayEnabled = true;
+    rig.run(200, 0b11000111);
+    CHECK_EQ(rig.core.speakerDelay().currentSamples(FL), 576u);
+    rig.params.delayEnabled = false;                         // off again: crossfades back to no delay
+    rig.run(200, 0b11000111);
+    CHECK_EQ(rig.core.speakerDelay().currentSamples(FL), 0u);
+    CHECK(rig.params.delayMs[FL].load() == 12.0f);           // the value itself is kept
+}
+
+TEST(Tone, SubBassLiftsTheLowEndAndIsReplacedByCustomEq) {
+    FeatureRig flat, sub;
+    flat.params.upmixMode = sub.params.upmixMode = static_cast<uint32_t>(UpmixMode::Passthrough);
+    flat.params.stereoAsTwoChannel = sub.params.stereoAsTwoChannel = false;
+    sub.params.subBassDb = 6.0f;
+    CHECK(flat.configure(true));
+    CHECK(sub.configure(true));
+    flat.run(1500, 0, 0b11);                                 // 50 Hz only
+    sub.run(1500, 0, 0b11);
+    CHECK(sub.outRmsDb(FL) > flat.outRmsDb(FL) + 3.5f);
+    sub.params.eqEnabled = true;
+    sub.run(1500, 0, 0b11);
+    CHECK(std::fabs(sub.outRmsDb(FL) - flat.outRmsDb(FL)) < 0.5f);
+}
+
+// v1.8.0 groundwork for 7.1 Dolby Digital Plus: the header reader agrees with real FFmpeg frames.
+TEST(Dd71Prep, FfmpegFramesMatchTheReader) {
+    for (Codec codec : {Codec::AC3, Codec::EAC3}) {
+        AudioEncoder e;
+        std::string err;
+        CHECK(e.open(codec, 640000, 6, err));
+        Planes p;
+        Collected c;
+        for (int blk = 0; blk < 3; ++blk) CHECK(e.encodeBlock(p.ptr.data(), &Collected::sink, &c));
+        CHECK(!c.packets.empty());
+        const auto& pkt = c.packets.back();
+        const auto info = readAc3FrameHeader(pkt.data(), pkt.size());
+        CHECK(info.has_value());
+        CHECK_EQ(info->frameBytes, pkt.size());
+        CHECK_EQ(info->sampleRate, 48000u);
+        CHECK_EQ(info->samples(), 1536u);
+        CHECK_EQ(info->channels(), 6);
+        CHECK(info->eac3 == (codec == Codec::EAC3));
+        if (codec == Codec::EAC3) CHECK(info->type == Ac3StreamType::Independent);
+    }
+    CHECK(!AudioEncoder::supportsChannels(Codec::EAC3, 8));   // 7.1 is not available yet
 }

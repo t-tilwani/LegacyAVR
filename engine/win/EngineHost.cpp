@@ -228,6 +228,12 @@ void EngineHost::applyLiveParams() noexcept {
     params_.trebleDb = cfg_.trebleDb;
     params_.upmixLfe = cfg_.upmixLfe;
     for (size_t c = 0; c < kBusChannels; ++c) params_.delayMs[c] = cfg_.delayMs[c];
+    params_.subBassDb = cfg_.subBassDb;          // v1.8.0
+    params_.delayEnabled = cfg_.delayEnabled;
+    params_.upmixHoldMs = cfg_.upmixHoldMs;
+    params_.layoutResetMs = cfg_.layoutResetMs;
+    params_.chimeSound = cfg_.chimeSound;
+    params_.chimeLevelDb = cfg_.chimeLevelDb;
     params_.lfeGenMode = static_cast<uint32_t>(cfg_.lfeGen);
     params_.gameLfeGen = cfg_.gameLfeGen;
     params_.lfeFold = cfg_.lfeFold;
@@ -897,6 +903,13 @@ std::string EngineHost::stateDump() {
     r.kv("treble_db", std::format("{:.1f}", c.trebleDb));
     r.kv("upmix_lfe", c.upmixLfe ? "1" : "0");
     for (size_t i = 0; i < kBusChannels; ++i) r.kv(std::format("delay{}_ms", i), std::format("{:.1f}", c.delayMs[i]));
+    r.kv("sub_bass_db", std::format("{:.1f}", c.subBassDb));           // v1.8.0
+    r.kv("delay_enabled", c.delayEnabled ? "1" : "0");
+    r.kv("upmix_hold_ms", std::to_string(c.upmixHoldMs));
+    r.kv("layout_reset_ms", std::to_string(c.layoutResetMs));
+    r.kv("chime_sound", std::to_string(c.chimeSound));
+    r.kv("chime_level_db", std::format("{:.1f}", c.chimeLevelDb));
+    r.kv("dd71_available", "0");                                       // groundwork only (docs/DD71-PLAN.md)
     r.kv("dedicated_sub", c.dedicatedSub ? "1" : "0");
     r.kv("lfe_gen", ipc::lfeGenToken(c.lfeGen));
     r.kv("gaming", ipc::gamingToken(c.gaming));
@@ -1124,6 +1137,56 @@ std::string EngineHost::handleCommand(const std::string& line) {
             markDirty();
             return ok();
         }
+        case Cmd::SetSubBass: {    // v1.8.0: live, glided like Bass
+            const auto v = need(1) ? ipc::parseFloat(a[0]) : std::nullopt;
+            if (!v) return bad("dB required (-12..12)");
+            const float db = std::clamp(*v, kBassMinDb, kBassMaxDb);
+            { std::lock_guard lk(cfgMutex_); cfg_.subBassDb = db; }
+            params_.subBassDb = db;
+            markDirty();
+            return ok();
+        }
+        case Cmd::SetDelayEnabled: {   // v1.8.0: live, crossfaded
+            const auto b = need(1) ? ipc::parseBool(a[0]) : std::nullopt;
+            if (!b) return bad("0|1");
+            { std::lock_guard lk(cfgMutex_); cfg_.delayEnabled = *b; }
+            params_.delayEnabled = *b;
+            markDirty();
+            return ok();
+        }
+        case Cmd::SetUpmixHold:        // v1.8.0 content-detection timers: live
+        case Cmd::SetLayoutReset: {
+            const auto v = need(1) ? ipc::parseInt(a[0]) : std::nullopt;
+            if (!v || *v < 0 || *v > static_cast<long long>(kHoldMaxMs)) return bad("ms required (0..10000)");
+            const uint32_t ms = uint32_t(*v);
+            const bool hold = req.cmd == Cmd::SetUpmixHold;
+            {
+                std::lock_guard lk(cfgMutex_);
+                (hold ? cfg_.upmixHoldMs : cfg_.layoutResetMs) = ms;
+            }
+            (hold ? params_.upmixHoldMs : params_.layoutResetMs) = ms;
+            markDirty();
+            return ok();
+        }
+        case Cmd::SetChimeSound: {
+            const auto v = need(1) ? ipc::parseInt(a[0]) : std::nullopt;
+            if (!v || *v < 0 || *v >= static_cast<long long>(ChimeSound::Count)) return bad("unknown sound");
+            { std::lock_guard lk(cfgMutex_); cfg_.chimeSound = uint32_t(*v); }
+            params_.chimeSound = uint32_t(*v);
+            markDirty();
+            return Response::ok(chimeSoundName(ChimeSound(*v))).serialise();
+        }
+        case Cmd::SetChimeLevel: {
+            const auto v = need(1) ? ipc::parseFloat(a[0]) : std::nullopt;
+            if (!v || !(*v == *v)) return bad("dB required (-48..-6)");
+            const float db = std::clamp(*v, kChimeLevelMinDb, kChimeLevelMaxDb);
+            { std::lock_guard lk(cfgMutex_); cfg_.chimeLevelDb = db; }
+            params_.chimeLevelDb = db;
+            markDirty();
+            return ok();
+        }
+        case Cmd::SetExpDd71:          // v1.8.0 groundwork: reserved, not available yet
+            return bad("7.1 Dolby Digital Plus is not available in this build");
         case Cmd::SetSub: {
             const auto b = need(1) ? ipc::parseBool(a[0]) : std::nullopt;
             if (!b) return bad("0|1");

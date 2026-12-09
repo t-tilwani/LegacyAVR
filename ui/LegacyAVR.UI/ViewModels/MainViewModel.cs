@@ -512,6 +512,103 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
     public string TrebleText => _trebleDb.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " dB";
 
+    // ----- v1.8.0: sub bass (bell at 40 Hz, about 20-60 Hz). Custom EQ replaces it like the others.
+    private double _subBassDb = FactoryDefaults.SubBassDb;
+    public double SubBassDb
+    {
+        get => _subBassDb;
+        set
+        {
+            if (!Set(ref _subBassDb, Math.Round(Math.Clamp(value, -12, 12) * 2) / 2)) return;
+            OnPropertyChanged(nameof(SubBassText));
+            if (!_syncing) _throttle.Post("subbass", $"SET_SUBBASS {Proto.F(_subBassDb)}");
+        }
+    }
+    public string SubBassText => _subBassDb.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " dB";
+
+    // ----- v1.8.0: Speaker delay on / off (default off). Off: no delay on any channel, values kept,
+    // and the card hides the sliders.
+    private bool _speakerDelayEnabled = FactoryDefaults.SpeakerDelayEnabled;
+    public bool SpeakerDelayEnabled
+    {
+        get => _speakerDelayEnabled;
+        set
+        {
+            if (!Set(ref _speakerDelayEnabled, value)) return;
+            if (!_syncing) Send($"SET_DELAY_ENABLED {(value ? 1 : 0)}");
+        }
+    }
+
+    // ----- v1.8.0: content detection timers.
+    // Upmix delay (Upmixing card): how long after the last surround sound a source still counts as
+    // multichannel, i.e. before stereo is upmixed again. Was a fixed 1.5 s. 0 - 10 s in 0.1 s steps.
+    private double _upmixHoldSeconds = FactoryDefaults.UpmixHoldSeconds;
+    public double UpmixHoldSeconds
+    {
+        get => _upmixHoldSeconds;
+        set
+        {
+            var v = double.IsFinite(value) ? Math.Round(Math.Clamp(value, 0, FactoryDefaults.UpmixHoldMaxSeconds) * 10) / 10 : FactoryDefaults.UpmixHoldSeconds;
+            if (!Set(ref _upmixHoldSeconds, v)) return;
+            OnPropertyChanged(nameof(UpmixHoldText));
+            if (!_syncing) _throttle.Post("upmixhold", $"SET_UPMIX_HOLD {(int)Math.Round(v * 1000)}");
+        }
+    }
+    public string UpmixHoldText => SecondsText(_upmixHoldSeconds);
+    // Layout reset (Channel detection card): the reported layout keeps every channel heard until all
+    // channels were silent this long. 0 - 10000 ms in 100 ms steps, default 0.
+    private double _layoutResetMs = FactoryDefaults.LayoutResetMs;
+    public double LayoutResetMs
+    {
+        get => _layoutResetMs;
+        set
+        {
+            var v = double.IsFinite(value) ? Math.Round(Math.Clamp(value, 0, FactoryDefaults.LayoutResetMaxMs) / 100) * 100 : FactoryDefaults.LayoutResetMs;
+            if (!Set(ref _layoutResetMs, v)) return;
+            OnPropertyChanged(nameof(LayoutResetText));
+            if (!_syncing) _throttle.Post("layoutreset", $"SET_LAYOUT_RESET {(int)v}");
+        }
+    }
+    public string LayoutResetText => _layoutResetMs < 1000
+        ? $"{_layoutResetMs.ToString("0", CultureInfo.InvariantCulture)} ms"
+        : SecondsText(_layoutResetMs / 1000);
+    internal static string SecondsText(double s) => s.ToString("0.0", CultureInfo.InvariantCulture) + " s";
+
+    // ----- v1.8.0: activation sound - which sound and how loud (Engine Settings). Machine settings
+    // kept by the engine, not part of profiles.
+    public IReadOnlyList<Option<int>> ChimeSoundOptions { get; } = new Option<int>[]
+    {
+        new("Two-note chime (default)", 0), new("Soft bell", 1), new("Rising three notes", 2),
+        new("Short beep", 3), new("Low two-note chime", 4),
+    };
+    private int _chimeSound = FactoryDefaults.ChimeSound;
+    public Option<int>? SelectedChimeSound
+    {
+        get => ChimeSoundOptions.FirstOrDefault(o => o.Value == _chimeSound) ?? ChimeSoundOptions[0];
+        set
+        {
+            if (value == null || value.Value == _chimeSound) return;
+            _chimeSound = value.Value;
+            OnPropertyChanged();
+            if (!_syncing) Send($"SET_CHIME_SOUND {value.Value}");
+        }
+    }
+    private double _chimeLevelDb = FactoryDefaults.ChimeLevelDb;
+    public double ChimeLevelDb
+    {
+        get => _chimeLevelDb;
+        set
+        {
+            var v = double.IsFinite(value) ? Math.Round(Math.Clamp(value, FactoryDefaults.ChimeLevelMinDb, FactoryDefaults.ChimeLevelMaxDb)) : FactoryDefaults.ChimeLevelDb;
+            if (!Set(ref _chimeLevelDb, v)) return;
+            OnPropertyChanged(nameof(ChimeLevelText));
+            if (!_syncing) _throttle.Post("chimelevel", $"SET_CHIME_LEVEL {Proto.F(v)}");
+        }
+    }
+    public string ChimeLevelText => _chimeLevelDb.ToString("0", CultureInfo.InvariantCulture) + " dB";
+    public double ChimeLevelMin => FactoryDefaults.ChimeLevelMinDb;
+    public double ChimeLevelMax => FactoryDefaults.ChimeLevelMaxDb;
+
     // ----- v1.4.0: custom per-channel EQ (master switch). It replaces the single bass control.
     private bool _eqEnabled;
     public bool EqEnabled
@@ -530,7 +627,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>The Bass, Mid and Treble sliders are unavailable while Custom EQ is on (the EQ replaces them).</summary>
     public bool IsBassEnabled => !_eqEnabled;
     public string BassDisabledText => _eqEnabled
-        ? "Custom EQ is on and replaces Bass, Mid and Treble (their settings are kept and return when Custom EQ is off). Use the bands of each channel's EQ instead."
+        ? "Custom EQ is on and replaces Sub bass, Bass, Mid and Treble (their settings are kept and return when Custom EQ is off). Use the bands of each channel's EQ instead."
         : string.Empty;
     private float _eqHeadroomDb;
     private int _auditionChannel = -1;
@@ -585,6 +682,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(SubToggleText));
             OnPropertyChanged(nameof(LfeControlsNote));
             OnPropertyChanged(nameof(IsLfeSliderEnabled));
+            OnPropertyChanged(nameof(ShowLfeSliders));
+            OnPropertyChanged(nameof(UpmixLfeShown));
             NotifyLfeTexts();
             ApplySubLayout();
             RebuildUpmixOptions();
@@ -597,12 +696,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>Without a subwoofer nothing creates an LFE, so the LFE crossover / level sliders have
     /// no effect (they are disabled and keep their values).</summary>
     public string LfeControlsNote => !_dedicatedSub
-        ? "No subwoofer: the upmix creates no LFE, so LFE crossover and LFE level have no effect (their values are kept for when a subwoofer is active)."
+        ? "No subwoofer: the upmix creates no LFE, so this is off and LFE crossover / LFE level are hidden (your choices come back when the subwoofer is active)."
         : _upmixLfe
-            ? "LFE crossover and LFE level set the subwoofer channel of the Dynamic 3.1 / 5.1 upmix (and of experimental LFE generation, when enabled)."
+            ? "LFE crossover and LFE level set the subwoofer channel of the Dynamic 3.1 / 5.1 upmix (and of experimental LFE generation, when enabled). A source's own LFE is never filtered."
             : _expLfeGen
-                ? "The upmix's LFE is off (3.0 / 5.0). LFE crossover and LFE level still set experimental LFE generation."
-                : "The upmix's LFE is off: the Dynamic modes are sent as 3.0 / 5.0 (crossover and level are kept for when it is on).";
+                ? "The upmix's LFE is off (3.0 / 5.0). LFE crossover and LFE level are shown because experimental LFE generation uses them."
+                : "The upmix's LFE is off: the Dynamic modes are sent as 3.0 / 5.0. LFE crossover and LFE level are hidden until it is on (their values are kept).";
 
     // ----- v1.7.0: the Dynamic upmix's own LFE on / off (Upmixing card). Live, no re-sync.
     private bool _upmixLfe = FactoryDefaults.UpmixLfe;
@@ -614,12 +713,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (!Set(ref _upmixLfe, value)) return;
             OnPropertyChanged(nameof(LfeControlsNote));
             OnPropertyChanged(nameof(IsLfeSliderEnabled));
+            OnPropertyChanged(nameof(ShowLfeSliders));
+            OnPropertyChanged(nameof(UpmixLfeShown));
             RebuildUpmixOptions();
             if (!_syncing) Send($"SET_UPMIX_LFE {(value ? 1 : 0)}");
         }
     }
-    /// <summary>LFE crossover / level do something: a subwoofer, and the upmix's LFE or experimental generation on.</summary>
+    /// <summary>LFE crossover / level do something: a subwoofer, and the upmix's LFE or experimental generation on.
+    /// v1.8.0: the two sliders are only shown then (hidden otherwise; their values are kept).</summary>
     public bool IsLfeSliderEnabled => _dedicatedSub && (_upmixLfe || _expLfeGen);
+    public bool ShowLfeSliders => IsLfeSliderEnabled;
+    /// <summary>v1.8.0: the "LFE from the upmix" switch as shown - always off without a subwoofer (the
+    /// upmix creates no LFE then). The saved choice is kept and shows again when the subwoofer is active.</summary>
+    public bool UpmixLfeShown
+    {
+        get => _dedicatedSub && _upmixLfe;
+        set
+        {
+            if (_dedicatedSub) UpmixLfe = value;
+            OnPropertyChanged();   // without a subwoofer the switch snaps back to off
+        }
+    }
 
     // ----- v1.6.0: experimental LFE gates (Engine Settings). Both off by default and after upgrades.
     private bool _expLfeGen, _expLfeFold;
@@ -663,6 +777,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(LfeOverrideText));
         OnPropertyChanged(nameof(LfeHandlingText));
         OnPropertyChanged(nameof(IsLfeSliderEnabled));
+        OnPropertyChanged(nameof(ShowLfeSliders));
     }
 
     public string LfeGenNote => _dedicatedSub
@@ -863,6 +978,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _resets.Add("bass", "Bass", () => Db(FactoryDefaults.BassDb), () => Eq(BassDb, FactoryDefaults.BassDb), () => BassDb = FactoryDefaults.BassDb);
         _resets.Add("mid", "Mid", () => Db(FactoryDefaults.MidDb), () => Eq(MidDb, FactoryDefaults.MidDb), () => MidDb = FactoryDefaults.MidDb);
         _resets.Add("treble", "Treble", () => Db(FactoryDefaults.TrebleDb), () => Eq(TrebleDb, FactoryDefaults.TrebleDb), () => TrebleDb = FactoryDefaults.TrebleDb);
+        _resets.Add("subBass", "Sub bass", () => Db(FactoryDefaults.SubBassDb), () => Eq(SubBassDb, FactoryDefaults.SubBassDb), () => SubBassDb = FactoryDefaults.SubBassDb);
+        _resets.Add("upmixHold", "Upmix delay", () => SecondsText(FactoryDefaults.UpmixHoldSeconds), () => Eq(UpmixHoldSeconds, FactoryDefaults.UpmixHoldSeconds),
+                    () => UpmixHoldSeconds = FactoryDefaults.UpmixHoldSeconds);
+        _resets.Add("layoutReset", "Layout reset after silence", () => $"{FactoryDefaults.LayoutResetMs:0} ms", () => Eq(LayoutResetMs, FactoryDefaults.LayoutResetMs),
+                    () => LayoutResetMs = FactoryDefaults.LayoutResetMs);
+        _resets.Add("chimeLevel", "the activation sound volume", () => $"{FactoryDefaults.ChimeLevelDb:0} dB", () => Eq(ChimeLevelDb, FactoryDefaults.ChimeLevelDb),
+                    () => ChimeLevelDb = FactoryDefaults.ChimeLevelDb);
         foreach (var sd in SpeakerDelays)
         {
             var d = sd;
@@ -1361,6 +1483,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             TrebleDb = D("treble_db", FactoryDefaults.TrebleDb);
             UpmixLfe = S("upmix_lfe", FactoryDefaults.UpmixLfe ? "1" : "0") != "0";
             foreach (var d in SpeakerDelays) d.SetFromEngine(D($"delay{d.Index}_ms", FactoryDefaults.SpeakerDelayMs));
+            // v1.8.0
+            SubBassDb = D("sub_bass_db", FactoryDefaults.SubBassDb);
+            SpeakerDelayEnabled = S("delay_enabled", FactoryDefaults.SpeakerDelayEnabled ? "1" : "0") == "1";
+            UpmixHoldSeconds = D("upmix_hold_ms", FactoryDefaults.UpmixHoldSeconds * 1000) / 1000;
+            LayoutResetMs = D("layout_reset_ms", FactoryDefaults.LayoutResetMs);
+            SelectedChimeSound = ChimeSoundOptions.FirstOrDefault(o => o.Value == (int)D("chime_sound", FactoryDefaults.ChimeSound)) ?? ChimeSoundOptions[0];
+            ChimeLevelDb = D("chime_level_db", FactoryDefaults.ChimeLevelDb);
             DedicatedSub = S("dedicated_sub", "1") != "0";
             SelectedLfeGen = LfeGenOptions.FirstOrDefault(o => ProfileStore.LfeGenToken(o.Value) == S("lfe_gen", "AUTO")) ?? LfeGenOptions[0];
             var gamingToken = S("gaming", ProfileStore.GamingToken(FactoryDefaults.Gaming));
@@ -1510,6 +1639,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Eq = CurrentEq(),
             UpmixLfe = _upmixLfe, MidDb = _midDb, TrebleDb = _trebleDb,
             DelaysMs = SpeakerDelays.Select(d => d.DelayMs).ToArray(),
+            SubBassDb = _subBassDb, DelaysEnabled = _speakerDelayEnabled,
+            UpmixHoldMs = (int)Math.Round(_upmixHoldSeconds * 1000), LayoutResetMs = (int)_layoutResetMs,
         };
     }
 

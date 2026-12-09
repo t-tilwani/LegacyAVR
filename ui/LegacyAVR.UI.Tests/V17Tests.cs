@@ -24,7 +24,7 @@ public class V17DefaultsTests
         Assert.Equal(0.50, FactoryDefaults.DialogBoost);
         Assert.Equal(0.0, FactoryDefaults.SurroundDelayMs);
         Assert.Equal(0.0, FactoryDefaults.LfeLevelDb);
-        Assert.Equal(80.0, FactoryDefaults.LfeCrossoverHz);
+        Assert.Equal(120.0, FactoryDefaults.LfeCrossoverHz);   // v1.8.0 (was 80 in 1.7)
         Assert.True(FactoryDefaults.UpmixLfe);
         Assert.Equal(0.0, FactoryDefaults.MidDb);
         Assert.Equal(0.0, FactoryDefaults.TrebleDb);
@@ -312,7 +312,7 @@ public class UpdateCheckerTests
         Assert.False(same.UpdateAvailable);
         Assert.Contains("latest version", same.Message);
         Assert.False(UpdateChecker.Evaluate(null, current).Ok);
-        Assert.Equal(new Version(1, 7, 0), UpdateChecker.CurrentVersion);   // the csproj <Version>
+        Assert.True(UpdateChecker.CurrentVersion >= new Version(1, 7, 0));   // the csproj <Version> (pinned in V18Tests)
     }
 }
 
@@ -337,7 +337,8 @@ public class V17UiTests
     public void UpmixLfeToggleSitsAboveTheLfeSliders()
     {
         var x = Xaml;
-        int toggle = x.IndexOf("IsChecked=\"{Binding UpmixLfe, Mode=TwoWay}\"", x.IndexOf("UPMIXING  (stereo sources only)", StringComparison.Ordinal), StringComparison.Ordinal);
+        // v1.8.0: the switch binds UpmixLfeShown (shown off without a subwoofer)
+        int toggle = x.IndexOf("IsChecked=\"{Binding UpmixLfeShown, Mode=TwoWay}\"", x.IndexOf("UPMIXING  (stereo sources only)", StringComparison.Ordinal), StringComparison.Ordinal);
         int crossover = x.IndexOf("Text=\"LFE crossover\"", toggle, StringComparison.Ordinal);
         int level = x.IndexOf("Text=\"LFE level\"", toggle, StringComparison.Ordinal);
         Assert.True(toggle > 0 && crossover > toggle && level > crossover);
@@ -373,7 +374,7 @@ public class V17UiTests
     {
         var titles = HelpContent.Entries.Select(e => e.Title).ToArray();
         foreach (var t in new[] { "Mid and treble", "LFE from the upmix (on / off)", "Speaker delay (time alignment)", "Global hotkeys",
-                                  "Update check", "Tray menu quick controls", "EQ card (Bass, Mid, Treble, Custom EQ)" })
+                                  "Update check", "Tray menu quick controls", "EQ card (Sub bass, Bass, Mid, Treble, Custom EQ)" })
             Assert.Contains(t, titles);
         Assert.DoesNotContain(HelpContent.Entries, e => (e.WhatItDoes + e.Tradeoffs).Contains("Bass & Subwoofer card", StringComparison.Ordinal));
         var margin = HelpContent.Entries.Single(e => e.Title == "Output safety margin (latency)");
@@ -407,6 +408,5 @@ public class V17UiTests
         Assert.Equal(readme, RepoFiles.Read("Github Releases", "README.md"));
         var notes = RepoFiles.Read("Github Releases", "RELEASE_NOTES.md");
         Assert.Contains("What's new in 1.7.0", notes);
-        Assert.Contains("LegacyAVR_v1.7.0_Setup.exe", notes);
     }
 }

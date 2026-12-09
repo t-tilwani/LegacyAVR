@@ -27,12 +27,13 @@ struct LiveParams {
 
     // Upmixer tuning. DSP thread re-runs Upmixer::configure() when revision changes.
     // v1.7.0 defaults: centre 0.40, dialogue 0.50, surround delay 0 ms, LFE level 0 dB.
+    // v1.8.0: LFE crossover 120 Hz (the range an LFE channel normally carries).
     std::atomic<float> centreLevel{0.40f};
     std::atomic<float> centreFloor{0.30f};
     std::atomic<float> dialogBoost{0.50f};
     std::atomic<float> surroundLevel{0.8f};
     std::atomic<float> surroundDelayMs{0.0f};
-    std::atomic<float> lfeCrossoverHz{80.0f};
+    std::atomic<float> lfeCrossoverHz{120.0f};
     std::atomic<float> lfeLevelDb{0.0f};
     std::atomic<uint32_t> upmixRevision{0};
     // v1.7.0: the Dynamic 3.1 / 5.1 upmix creates an LFE (with a dedicated subwoofer). Off: the
@@ -44,8 +45,21 @@ struct LiveParams {
     // v1.7.0 tone controls next to Bass (same range, same glide, replaced by Custom EQ too).
     std::atomic<float> midDb{0.0f};                  // bell at 1 kHz (Q 0.7) on every channel
     std::atomic<float> trebleDb{0.0f};               // high shelf at 8 kHz on every channel
+    // v1.8.0 sub bass: bell at 40 Hz (Q 1.0, about 20-60 Hz) on every channel, same range / glide.
+    std::atomic<float> subBassDb{0.0f};
     // v1.7.0 per-speaker delay (time alignment), 0..kDelayMaxMs, applied to every PCM path.
+    // v1.8.0: only while delayEnabled is on (off: every channel glides back to no delay).
     std::array<std::atomic<float>, kBusChannels> delayMs{};
+    std::atomic<bool> delayEnabled{false};
+    // v1.8.0 content detection.
+    //  upmixHoldMs  : how long after the last sound on a non-front channel the source still counts
+    //                 as multichannel (no upmix). Was a fixed 1.5 s. 0..kHoldMaxMs.
+    //  layoutResetMs: the reported layout keeps every channel heard since audio started (a 5.0
+    //                 source whose LFE appears stays 5.1) until every channel has been silent this
+    //                 long. 0 = reset at the first silent moment. 0..kHoldMaxMs. Display / LFE
+    //                 status / LFE generation only - the upmix decision uses upmixHoldMs.
+    std::atomic<uint32_t> upmixHoldMs{1500};
+    std::atomic<uint32_t> layoutResetMs{0};
     std::atomic<uint32_t> lfeGenMode{static_cast<uint32_t>(LfeGenMode::Auto)};
     std::atomic<bool> gamingActive{false};           // effective game state (mode + UI detection)
     // v1.3.0: Game Mode's own "LFE generation" toggle. While a game is active it forces
@@ -68,6 +82,10 @@ struct LiveParams {
     std::atomic<bool> expLfeFold{false};   // optional fold of source LFE into FL/FR without a subwoofer
     // v1.6.0 activation chime: the host bumps chimeRequest; the DSP thread plays one chime per bump.
     std::atomic<uint32_t> chimeRequest{0};
+    // v1.8.0: chime sound (ChimeSound) and level (peak per speaker, dBFS). It plays on every
+    // speaker the output carries (the LFE only with a dedicated subwoofer).
+    std::atomic<uint32_t> chimeSound{0};
+    std::atomic<float> chimeLevelDb{-24.0f};
 
     // v1.4.0: custom per-channel EQ (see ChannelEq.h). The DSP thread re-reads the band
     // values when eqRevision changes; eqEnabled / channel enables are read every block.
@@ -112,6 +130,13 @@ inline constexpr float kMidHz = 1000.0f;        // v1.7.0 mid: broad bell
 inline constexpr float kMidQ = 0.7f;
 inline constexpr float kTrebleShelfHz = 8000.0f; // v1.7.0 treble: high shelf
 inline constexpr float kDelayMaxMs = 30.0f;     // v1.7.0 per-speaker delay limit (about 10 m)
+inline constexpr float kSubBassHz = 40.0f;      // v1.8.0 sub bass: bell, about 20-60 Hz
+inline constexpr float kSubBassQ = 1.0f;
+inline constexpr uint32_t kHoldMaxMs = 10000;   // v1.8.0 upmix delay / layout reset limit
+inline constexpr uint32_t kUpmixHoldDefaultMs = 1500;
+inline constexpr float kChimeLevelMinDb = -48.0f;   // v1.8.0 chime volume range (peak per speaker)
+inline constexpr float kChimeLevelMaxDb = -6.0f;
+inline constexpr float kChimeLevelDefaultDb = -24.0f;
 // v1.4.0: whole seconds from 1 to 300; 10 s is the default and the recommendation.
 inline constexpr float kLfeResetMinSeconds = 1.0f;
 inline constexpr float kLfeResetDefaultSeconds = 10.0f;

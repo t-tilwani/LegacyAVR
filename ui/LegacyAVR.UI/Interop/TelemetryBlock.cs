@@ -179,6 +179,7 @@ public enum TelemetryFlags2 : uint
     ExpLfeFold = 1 << 12,        // v1.6.0: experimental optional LFE fold enabled
     LfeFolded = 1 << 13,         // v1.6.0: the source LFE is folded into FL/FR right now
     ChimePlaying = 1 << 14,      // v1.6.0: the activation chime is playing
+    Dd71Active = 1 << 15,        // v1.8.0: reserved for 7.1 Dolby Digital Plus (never set yet)
 }
 
 /// <summary>Numeric values match avr::EngineState / Codec / OutputMode / UpmixMode / TestSignal.</summary>

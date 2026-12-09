@@ -5,6 +5,8 @@
 #include "../engine/core/Biquad.h"
 #include "../engine/core/ChannelMatrix.h"
 #include "../engine/core/Dynamics.h"
+#include "../engine/core/Eac3Frame.h"
+#include "../engine/core/Chime.h"
 #include "../engine/core/FrequencyRange.h"
 #include "../engine/core/Iec61937.h"
 #include "../engine/core/LiveParams.h"
@@ -22,6 +24,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <numbers>
@@ -259,12 +262,13 @@ TEST(Upmixer, LfeOnlyCarriesBass) {
 
 // v1.7.0 new-install defaults: centre steering 40 %, dialogue boost 50 %, surround delay 0 ms,
 // LFE crossover 80 Hz, LFE level 0 dB - the same in the upmixer, the live parameters and engine.cfg.
+// v1.8.0: LFE crossover 120 Hz.
 TEST(Upmixer, DefaultsMatchEverywhere) {
     const UpmixSettings s{};
     CHECK_NEAR(s.centreLevel, 0.40, 1e-6);
     CHECK_NEAR(s.dialogBoost, 0.50, 1e-6);
     CHECK_NEAR(s.surroundDelayMs, 0.0, 1e-6);
-    CHECK_NEAR(s.lfeCrossoverHz, 80.0, 1e-6);
+    CHECK_NEAR(s.lfeCrossoverHz, 120.0, 1e-6);
     CHECK_NEAR(s.lfeLevelDb, 0.0, 1e-6);
     const LiveParams p;
     CHECK_NEAR(p.centreLevel.load(), s.centreLevel, 1e-6);
@@ -373,6 +377,16 @@ TEST(Ipc, V12Commands) {
     CHECK(parseRequest("SET_MID 2.5").cmd == Cmd::SetMid);            // v1.7.0
     CHECK(parseRequest("SET_TREBLE -3").cmd == Cmd::SetTreble);
     CHECK(parseRequest("SET_UPMIX_LFE 0").cmd == Cmd::SetUpmixLfe);
+    // v1.8.0 (SET_SUB and SET_SUBBASS are different verbs)
+    CHECK(parseRequest("SET_SUBBASS 3").cmd == Cmd::SetSubBass);
+    CHECK(parseRequest("SET_SUB 1").cmd == Cmd::SetSub);
+    CHECK(parseRequest("SET_DELAY_ENABLED 1").cmd == Cmd::SetDelayEnabled);
+    CHECK(parseRequest("SET_DELAY 2 4.5").cmd == Cmd::SetDelay);
+    CHECK(parseRequest("SET_UPMIX_HOLD 1500").cmd == Cmd::SetUpmixHold);
+    CHECK(parseRequest("SET_LAYOUT_RESET 0").cmd == Cmd::SetLayoutReset);
+    CHECK(parseRequest("SET_CHIME_SOUND 2").cmd == Cmd::SetChimeSound);
+    CHECK(parseRequest("SET_CHIME_LEVEL -18").cmd == Cmd::SetChimeLevel);
+    CHECK(parseRequest("SET_EXP_DD71 1").cmd == Cmd::SetExpDd71);
     CHECK(parseRequest("set_delay 3 12.5").cmd == Cmd::SetDelay);
     CHECK(parseRequest("set_lfe_reset 30").cmd == Cmd::SetLfeReset);
     const auto g = parseRequest("GAME_DETECTED 1 \"Some Game.exe\"");
@@ -883,4 +897,221 @@ TEST(SpeakerDelay, DelaysOneChannelAndCrossfadesChanges) {
     d.process(c.ptr.data(), kBlockFrames, ms);
     for (float v : c.buf[FL]) CHECK(std::isfinite(v) && std::fabs(v) <= 0.5f + 1e-4f);
     CHECK_EQ(d.currentSamples(FL), 120u);
+}
+
+// ===========================================================================
+// v1.8.0
+
+TEST(Bass, SubBassShapeAndGlide) {
+    BassManager bm;
+    bm.reset();
+    bm.setSubBassDb(9.0f);
+    CHECK_NEAR(bm.subBassDb(), 1.5, 1e-6);                   // glides 1.5 dB per block
+    for (int i = 0; i < 10; ++i) bm.setSubBassDb(9.0f);
+    CHECK_NEAR(bm.subBassDb(), 9.0, 1e-6);
+    const auto gainAt = [](double hz, float sub) {
+        BassManager b;
+        b.reset();
+        for (int i = 0; i < 10; ++i) b.setSubBassDb(sub);
+        Bus bus(48000);
+        fillTone(bus, hz, 0.25f, 0.25f);
+        const double before = bus.rms(FL, 24000);
+        b.applyBass(bus.ptr.data(), 48000);
+        return 20.0 * std::log10(bus.rms(FL, 24000) / before);
+    };
+    CHECK_NEAR(gainAt(40, 6.0f), 6.0, 0.3);                   // centre of the 20-60 Hz band
+    CHECK(gainAt(25, 6.0f) > 2.5 && gainAt(60, 6.0f) > 2.5);  // the band edges still move
+    CHECK(std::fabs(gainAt(250, 6.0f)) < 0.7);                // bass / mids untouched
+    CHECK(std::fabs(gainAt(1000, 6.0f)) < 0.2);
+    CHECK_NEAR(gainAt(40, -6.0f), -6.0, 0.3);
+}
+
+TEST(Config, V18SettingsPersistAndOlderFilesKeepDelays) {
+    namespace fs = std::filesystem;
+    using avr::win::EngineConfig;
+    const auto file = fs::temp_directory_path() / "legacyavr-test-engine-v18.cfg";
+    EngineConfig def;
+    CHECK_NEAR(def.lfeCrossoverHz, 120.0, 1e-6);
+    CHECK(!def.delayEnabled);
+    CHECK_EQ(def.upmixHoldMs, 1500u);
+    CHECK_EQ(def.layoutResetMs, 0u);
+    CHECK_EQ(def.chimeSound, 0u);
+    CHECK_NEAR(def.chimeLevelDb, -24.0, 1e-6);
+    CHECK_NEAR(def.subBassDb, 0.0, 1e-6);
+    CHECK(!def.expDd71);
+    EngineConfig a;
+    a.subBassDb = 4.5f;
+    a.delayEnabled = true;
+    a.delayMs[SR] = 7.5f;
+    a.upmixHoldMs = 3200;
+    a.layoutResetMs = 750;
+    a.chimeSound = uint32_t(ChimeSound::Rising);
+    a.chimeLevelDb = -30.0f;
+    CHECK(avr::win::saveConfig(file, a));
+    EngineConfig b;
+    CHECK(avr::win::loadConfig(file, b));
+    CHECK_NEAR(b.subBassDb, 4.5, 1e-4);
+    CHECK(b.delayEnabled);
+    CHECK_NEAR(b.delayMs[SR], 7.5, 1e-4);
+    CHECK_EQ(b.upmixHoldMs, 3200u);
+    CHECK_EQ(b.layoutResetMs, 750u);
+    CHECK_EQ(b.chimeSound, uint32_t(ChimeSound::Rising));
+    CHECK_NEAR(b.chimeLevelDb, -30.0, 1e-4);
+    // Out-of-range values are brought into range.
+    {
+        std::ofstream o(file);
+        o << "sub_bass_db=40\nupmix_hold_ms=999999\nlayout_reset_ms=-5\nchime_sound=42\nchime_level_db=10\ndelay_enabled=0\n";
+    }
+    EngineConfig c;
+    CHECK(avr::win::loadConfig(file, c));
+    CHECK_NEAR(c.subBassDb, 12.0, 1e-6);
+    CHECK_EQ(c.upmixHoldMs, 10000u);
+    CHECK_EQ(c.layoutResetMs, 0u);
+    CHECK_EQ(c.chimeSound, 0u);
+    CHECK_NEAR(c.chimeLevelDb, -6.0, 1e-6);
+    CHECK(!c.delayEnabled);
+    // A 1.7 file has no Speaker delay switch: delays it already uses keep working...
+    { std::ofstream o(file); o << "delay1_ms=3.5\n"; }
+    EngineConfig d;
+    CHECK(avr::win::loadConfig(file, d));
+    CHECK(d.delayEnabled);
+    // ...and without any delay the switch starts off.
+    { std::ofstream o(file); o << "bass_db=1\n"; }
+    EngineConfig e;
+    CHECK(avr::win::loadConfig(file, e));
+    CHECK(!e.delayEnabled);
+    CHECK_NEAR(e.lfeCrossoverHz, 120.0, 1e-6);               // absent key: the new default
+    { std::ofstream o(file); o << "lfe_crossover_hz=80\n"; }
+    EngineConfig f;
+    CHECK(avr::win::loadConfig(file, f));
+    CHECK_NEAR(f.lfeCrossoverHz, 80.0, 1e-6);                // a saved value is kept
+    std::error_code ec;
+    fs::remove(file, ec);
+}
+
+TEST(Defaults, V18LiveParams) {
+    const LiveParams p;
+    CHECK_NEAR(p.lfeCrossoverHz.load(), 120.0, 1e-6);
+    CHECK(!p.delayEnabled.load());
+    CHECK_EQ(p.upmixHoldMs.load(), kUpmixHoldDefaultMs);
+    CHECK_EQ(p.layoutResetMs.load(), 0u);
+    CHECK_NEAR(p.chimeLevelDb.load(), kChimeLevelDefaultDb, 1e-6);
+    CHECK_NEAR(dbToLin(kChimeLevelDefaultDb), ActivationChime::kPeak, 0.001);   // same level as 1.6 / 1.7
+    CHECK_EQ(p.chimeSound.load(), 0u);
+    CHECK_NEAR(p.subBassDb.load(), 0.0, 1e-6);
+}
+
+// ---------------------------------------------------------------------------
+// v1.8.0 groundwork for 7.1 Dolby Digital Plus (not used by the audio path yet).
+namespace {
+struct BitWriter {
+    std::vector<uint8_t> bytes;
+    size_t pos = 0;
+    void put(uint32_t v, int n) {
+        for (int i = n - 1; i >= 0; --i) {
+            if (pos / 8 >= bytes.size()) bytes.push_back(0);
+            if ((v >> i) & 1) bytes[pos / 8] |= uint8_t(0x80 >> (pos % 8));
+            ++pos;
+        }
+    }
+};
+// An E-AC-3 header as HellGauss' md71 / Blu-ray 7.1 dependent frames carry it.
+std::vector<uint8_t> eac3Header(int strmtyp, int frameBytes, int acmod, bool lfe, bool chanmap, uint16_t map) {
+    BitWriter w;
+    w.put(0x0B77, 16);
+    w.put(uint32_t(strmtyp), 2);
+    w.put(0, 3);                                 // substreamid
+    w.put(uint32_t(frameBytes / 2 - 1), 11);
+    w.put(0, 2);                                 // fscod 48 kHz
+    w.put(3, 2);                                 // 6 blocks
+    w.put(uint32_t(acmod), 3);
+    w.put(lfe ? 1 : 0, 1);
+    w.put(16, 5);                                // bsid
+    w.put(31, 5);                                // dialnorm
+    w.put(1, 1); w.put(0, 8);                    // compre + compr
+    if (strmtyp == 1) {
+        w.put(chanmap ? 1 : 0, 1);
+        if (chanmap) w.put(map, 16);
+    }
+    w.put(0, 24);                                // the rest of the frame is not read
+    return w.bytes;
+}
+} // namespace
+
+TEST(Dd71Prep, ReadsAc3Headers) {
+    // 0B77, CRC, fscod 48 kHz + frmsizecod 36 (640 kbps), bsid 8, acmod 3/2 (+cmix/surmix bits), LFE on.
+    const uint8_t ac3[] = {0x0B, 0x77, 0x12, 0x34, 0x24, 0x40, 0xE1, 0x00, 0, 0, 0, 0, 0, 0, 0, 0};
+    const auto i = readAc3FrameHeader(ac3, sizeof ac3);
+    CHECK(i.has_value());
+    CHECK(!i->eac3);
+    CHECK(i->type == Ac3StreamType::Ac3);
+    CHECK_EQ(i->frameBytes, size_t(2560));
+    CHECK_EQ(i->sampleRate, 48000u);
+    CHECK_EQ(i->acmod, uint8_t(7));
+    CHECK(i->lfeOn);
+    CHECK_EQ(i->channels(), 6);
+    CHECK_EQ(i->samples(), 1536u);
+    CHECK_EQ(ac3FrameBytes(0, 0), size_t(128));               // 32 kbps @ 48 kHz
+    CHECK_EQ(ac3FrameBytes(1, 0), size_t(138));               // 44.1 kHz: 69 words...
+    CHECK_EQ(ac3FrameBytes(1, 1), size_t(140));               // ...or 70 (odd code)
+    CHECK_EQ(ac3FrameBytes(1, 37), size_t(2788));
+    CHECK_EQ(ac3FrameBytes(2, 36), size_t(3840));             // 640 kbps @ 32 kHz
+    CHECK_EQ(ac3FrameBytes(0, 38), size_t(0));
+    const uint8_t junk[] = {0x0B, 0x78, 0, 0, 0, 0, 0, 0};
+    CHECK(!readAc3FrameHeader(junk, sizeof junk).has_value());
+    CHECK(!readAc3FrameHeader(nullptr, 0).has_value());
+}
+
+TEST(Dd71Prep, ReadsEac3IndependentAndDependentHeaders) {
+    const auto core = eac3Header(0, 1920, 7, true, false, 0);
+    const auto i = readAc3FrameHeader(core.data(), core.size());
+    CHECK(i.has_value());
+    CHECK(i->eac3 && i->type == Ac3StreamType::Independent);
+    CHECK_EQ(i->frameBytes, size_t(1920));
+    CHECK_EQ(i->channels(), 6);
+    CHECK(!i->hasChanmap);
+    const auto dep = eac3Header(1, 1152, 6, false, true, chanmap::k71SideAndBack);
+    const auto d = readAc3FrameHeader(dep.data(), dep.size());
+    CHECK(d.has_value());
+    CHECK(d->type == Ac3StreamType::Dependent);
+    CHECK_EQ(d->acmod, uint8_t(6));                           // 2/2: four channels
+    CHECK_EQ(d->channels(), 4);
+    CHECK(d->hasChanmap);
+    CHECK_EQ(d->chanmap, uint16_t(0x1A00));
+    CHECK((d->chanmap & chanmap::Ls) && (d->chanmap & chanmap::Rs) && (d->chanmap & chanmap::LrsRrs));
+    CHECK_EQ(d->samples(), 1536u);
+    // Truncated: refused instead of reading past the end.
+    CHECK(!readAc3FrameHeader(dep.data(), 6).has_value());
+}
+
+TEST(Dd71Prep, PacksCoreAndDependentFramesIntoOneBurst) {
+    std::vector<uint8_t> core(1920, 0x11), dep(1152, 0x22);
+    core[0] = 0x0B; core[1] = 0x77; dep[0] = 0x0B; dep[1] = 0x77;
+    const uint8_t* frames[] = {core.data(), dep.data()};
+    const size_t sizes[] = {core.size(), dep.size()};
+    std::vector<uint8_t> burst(kIecMaxBurstBytes);
+    CHECK_EQ(iecPackEac3Frames(frames, sizes, 2, burst.data(), burst.size()), size_t(24576));
+    CHECK(burst[0] == 0x72 && burst[1] == 0xF8 && burst[2] == 0x1F && burst[3] == 0x4E);
+    CHECK_EQ(size_t(burst[4] | (burst[5] << 8)), size_t(0x15));            // E-AC-3
+    CHECK_EQ(size_t(burst[6] | (burst[7] << 8)), core.size() + dep.size()); // Pd = bytes of both
+    CHECK(burst[8] == 0x77 && burst[9] == 0x0B);                           // byte-swapped core sync
+    CHECK(burst[8 + 1920] == 0x77 && burst[9 + 1920] == 0x0B);             // dependent right after it
+    CHECK(burst[8 + 1920 + 1152] == 0 && burst.back() == 0);              // zero stuffing
+    // The detector reads it back as one E-AC-3 frame of both parts, byte order restored.
+    Iec61937Detector det;
+    std::vector<int16_t> words(burst.size() / 2);
+    std::memcpy(words.data(), burst.data(), burst.size());
+    for (int k = 0; k < 3; ++k) det.feed(words.data(), words.size());
+    CHECK(det.locked());
+    CHECK(det.type() == IecType::EAC3);
+    CHECK_EQ(det.frameBytes(), core.size() + dep.size());
+    CHECK(det.frameData()[0] == 0x0B && det.frameData()[1920] == 0x0B && det.frameData()[1921] == 0x77);
+    // Refused: odd sizes, nothing to pack, too big for one period.
+    const size_t odd[] = {1921, 1152};
+    CHECK_EQ(iecPackEac3Frames(frames, odd, 2, burst.data(), burst.size()), size_t(0));
+    CHECK_EQ(iecPackEac3Frames(frames, sizes, 0, burst.data(), burst.size()), size_t(0));
+    std::vector<uint8_t> huge(24570, 0);
+    const uint8_t* hf[] = {huge.data()};
+    const size_t hs[] = {huge.size()};
+    CHECK_EQ(iecPackEac3Frames(hf, hs, 1, burst.data(), burst.size()), size_t(0));
 }

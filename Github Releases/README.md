@@ -81,17 +81,22 @@ sharing it because I thought it might help someone else, too.
 **Processing**
 - Stereo upmix (Dynamic 3.1 / 5.1, or 3.0 / 5.0 without a subwoofer). Real multichannel audio is never upmixed.
   The upmix's own LFE can be switched off with a live toggle, so it sends 3.0 / 5.0 while the subwoofer stays
-  available for sources that have their own LFE.
+  available for sources that have their own LFE. A source's own LFE is never filtered: films and games reach
+  the AVR exactly as the application plays them.
+- Steady channel detection: a channel stays in the detected layout while audio keeps playing (a 5.0 source
+  whose LFE starts later stays 5.1) and resets after the audio stops; the delay before stereo is upmixed again
+  after surround audio is adjustable.
 - Setups without a subwoofer: no LFE is created (3.0 / 5.0 upmixes), and a source's own LFE is passed through
   for the AVR's bass management - never discarded. Outputs without an LFE channel (PCM 2.0) fold it into the
   front speakers. See [Channel layouts](#channel-layouts-and-the-subwoofer-switch).
 - **Experimental** (off by default and after every update, in *Engine Settings > Experimental*): LFE generation
   for 5.0 / 7.0 sources (with a subwoofer, with a safeguard that stops it once a source uses its own LFE), and
   folding a source's LFE into the front speakers without a subwoofer.
-- **EQ** card: Bass, Mid (1 kHz) and Treble (8 kHz shelf) sliders, or an optional custom five-band parametric EQ
-  per speaker that replaces them, with click-free changes, automatic headroom against
+- **EQ** card: Sub bass (20-60 Hz), Bass (up to 120 Hz), Mid (500 Hz-2 kHz) and Treble (8-20 kHz) sliders, or an
+  optional custom five-band parametric EQ per speaker that replaces them, with click-free changes, automatic headroom against
   clipping and an "audition" mode. Values can be typed in exactly, and a band can be copied to other channels.
-- Speaker delay (time alignment) per speaker, 0-30 ms in 0.1 ms steps, with the matching distance shown.
+- Speaker delay (time alignment) per speaker, 0-30 ms in 0.1 ms steps, with the matching distance shown (an
+  on / off switch keeps the card compact when you do not use it).
 - Night Mode compression, safety limiter, Game Mode with full-screen game detection.
 
 **Dashboard (WPF)**
@@ -102,7 +107,10 @@ sharing it because I thought it might help someone else, too.
 - Selectable error messages with a one-click "Open log folder", and an emergency reset that force-stops the
   engine and restarts the dashboard.
 - Diagnostics wizard (channel identification, levels, centre bleed, LFE, polarity).
-- A short, quiet activation chime when audio starts and after an input change (can be switched off).
+- A short, quiet activation sound on every speaker when audio starts and after an input change - five sounds to
+  choose from, adjustable volume, can be switched off - and a **Test sound** button in the footer to check your
+  speakers at any time.
+- Controls that cannot be used right now are clearly greyed out, with a note saying why.
 - Searchable Settings Guide with the real controls built in; system-tray operation with quick controls (master
   volume up/down, Mute All, upmix mode, profiles).
 - Global hotkeys (off by default, *Engine Settings*): Mute All, master volume up/down, next/previous profile,
@@ -295,11 +303,12 @@ The tabs, in order: **Mixer**, **Output & Profiles**, **Upmixing & Audio Setting
 - **Output & Profiles:** devices, format, bitrate, output mode, output safety margin, and profiles (save, apply,
   import, export). When the settings differ from the active profile a **Save** button appears in the footer:
   it overwrites the active profile, or asks for a name and creates a new one for the selected output.
-- **Upmixing & Audio Settings:** stereo handling, upmix sliders and the upmix LFE switch, the **EQ** card (Bass,
-  Mid, Treble, subwoofer and custom EQ), Game Mode, Speaker delay, Night Mode, and the experimental LFE options
-  once they are enabled.
+- **Upmixing & Audio Settings:** stereo handling, upmix sliders, the upmix delay and the upmix LFE switch, Channel
+  detection, the **EQ** card (Sub bass, Bass, Mid, Treble, subwoofer and custom EQ), Game Mode, Speaker delay,
+  Night Mode, and the experimental LFE options once they are enabled.
 - **Diagnostics:** the speaker test wizard and live statistics.
-- **Engine Settings:** start with Windows, engine controls, logs, the activation chime, **Global hotkeys**,
+- **Engine Settings:** start with Windows, engine controls, logs, the activation sound (sound, volume, test),
+  **Global hotkeys**,
   **Updates**, the **Experimental** switches and the emergency reset.
 - **Settings Guide** (every setting explained, with its control) and **Setup Guide** (last tab).
 
@@ -307,10 +316,10 @@ In the custom EQ dialog the frequency, gain and Q readouts can be typed into (En
 are refused and marked rather than clamped), and **Apply to...** copies one band to the other channels after a
 confirmation.
 
-Defaults for a new installation: Game Mode off, dedicated subwoofer active, upmix LFE on, LFE crossover 80 Hz,
-LFE level 0 dB, centre steering 40 %, dialogue boost 50 %, surround delay 0 ms, Bass / Mid / Treble 0 dB, no
-speaker delay, activation chime on, global hotkeys off, update check at start-up off, and both experimental
-features off. An existing configuration keeps its own settings when you upgrade, except that the
+Defaults for a new installation: Game Mode off, dedicated subwoofer active, upmix LFE on, LFE crossover 120 Hz,
+LFE level 0 dB, centre steering 40 %, dialogue boost 50 %, surround delay 0 ms, upmix delay 1.5 s, channel
+layout reset 0 ms, Sub bass / Bass / Mid / Treble 0 dB, speaker delay off, activation sound on (two-note chime,
+-24 dB), global hotkeys off, update check at start-up off, and both experimental features off. An existing configuration keeps its own settings when you upgrade, except that the
 experimental features are switched off again after every update (your saved LFE choices are kept and return when
 you enable them).
 
@@ -387,6 +396,8 @@ LegacyAVR processes audio on an internal 5.1 bus. What actually leaves depends o
 | No bass without a subwoofer | Set the AVR's subwoofer to *None* so it redirects the passed-through LFE to your speakers. If your AVR does not do that, enable the experimental LFE fold (*Engine Settings > Experimental*). Only sources with their own LFE have any; without a subwoofer nothing is generated. |
 | Crackles or dropouts with a low latency setting | A fixed *Output safety margin* below the safe minimum (an amber warning says so) can run the output dry. Choose *Automatic* or a larger margin. |
 | A global hotkey does nothing | Global hotkeys are off by default: switch them on in *Engine Settings*. A shortcut another program already uses cannot be registered - the card lists it; choose another one. |
+| Stereo is upmixed during a quiet part of a film, or too late after a game | Adjust the **Upmix delay** in the Upmixing card (longer keeps quiet surround passages from being upmixed; shorter upmixes stereo sooner). |
+| Is my speaker working? | Press **Test sound** in the footer (every speaker at once), or run the Diagnostics wizard for one speaker at a time. |
 | Upmix sends 5.0 / 3.0 with a subwoofer | *LFE from the upmix* is switched off in the Upmixing card (the LFE status shows "Off - the upmix's LFE is switched off"). |
 | No activation chime | It is skipped while Mute All is on, during bit-exact passthrough of pre-encoded audio and when an input change fails - the status line says why. It can be switched off in *Engine Settings*. |
 

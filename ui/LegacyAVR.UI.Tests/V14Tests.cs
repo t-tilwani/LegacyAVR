@@ -613,7 +613,7 @@ public class SettingResetTests
         Assert.Equal(0.50, FactoryDefaults.DialogBoost);
         Assert.Equal(0.8, FactoryDefaults.SurroundLevel);
         Assert.Equal(0.0, FactoryDefaults.SurroundDelayMs);
-        Assert.Equal(80.0, FactoryDefaults.LfeCrossoverHz);
+        Assert.Equal(120.0, FactoryDefaults.LfeCrossoverHz);   // v1.8.0 (was 80)
         Assert.Equal(0.0, FactoryDefaults.LfeLevelDb);
         Assert.Equal(0.0, FactoryDefaults.BassDb);
         Assert.Equal(0.0, FactoryDefaults.MasterDb);

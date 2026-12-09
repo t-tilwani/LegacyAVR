@@ -78,6 +78,29 @@ size_t iecPackBurst(IecType type, const uint8_t* frame, size_t frameBytes,
     return period;
 }
 
+size_t iecPackEac3Frames(const uint8_t* const* frames, const size_t* frameBytes, size_t count,
+                         uint8_t* out, size_t cap) noexcept {
+    const size_t period = iecBurstBytes(IecType::EAC3);
+    if (!frames || !frameBytes || count == 0 || !out || cap < period) return 0;
+    size_t total = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (!frames[i] || frameBytes[i] == 0 || (frameBytes[i] & 1)) return 0;
+        total += frameBytes[i];
+        if (total + kIecHeaderBytes > period) return 0;
+    }
+    putLe16(out + 0, kIecPa);
+    putLe16(out + 2, kIecPb);
+    putLe16(out + 4, static_cast<uint16_t>(IecType::EAC3));
+    putLe16(out + 6, static_cast<uint16_t>(total));
+    size_t at = kIecHeaderBytes;
+    for (size_t i = 0; i < count; ++i) {
+        putSwapped(out + at, frames[i], frameBytes[i]);
+        at += frameBytes[i];
+    }
+    std::memset(out + at, 0, period - at);
+    return period;
+}
+
 // ---------------------------------------------------------------------------
 void Iec61937Detector::reset() noexcept {
     st_ = St::Search;

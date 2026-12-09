@@ -14,7 +14,6 @@ constexpr float kActivityThreshold = 3.2e-4f;       // -70 dBFS
 // such residue above -70 dBFS made stereo look like multichannel, which silently blocked
 // "Lossless PCM 2.0" and the stereo upmixer.
 constexpr float kLeakRatio = 3.1623e-3f;            // -50 dB
-constexpr uint64_t kContentHoldUs = 1'500'000;      // layout hysteresis
 constexpr uint64_t kIdleUs = 40'000;                // no capture data for 40 ms => keep-alive
 constexpr uint64_t kLfeGenConfirmUs = 3'000'000;    // Auto LFE generation: confirmed 5.0 source
 } // namespace
@@ -139,6 +138,9 @@ bool ProcessingCore::configure(const CoreConfig& cfg, LiveParams& params,
     multiSinceUs_ = 0;
     lastSignalUs_ = 0;
     nowUs_ = 0;
+    decisionMask_ = 0;
+    latchedMask_ = 0;
+    silentSinceUs_ = 0;
     blockBudgetUs_ = 1e6 * double(kBlockFrames) / double(kBusRate);
 
     sizing_ = queueSizing(cfg.bufferMs, cfg.renderPeriodFrames, cfg.capturePacketFrames);
@@ -218,18 +220,39 @@ void ProcessingCore::updateContent(size_t frames, uint64_t nowUs) noexcept {
         if (matrix_.speakerOf(c) & kMaskStereo) front = std::max(front, pk[c]);
     const float leak = front * kLeakRatio;
 
-    uint32_t mask = 0;
+    // v1.8.0: the hold after the last sound on a channel is the user's "upmix delay" (was a
+    // fixed 1.5 s); a channel heard in this packet always counts, even with a 0 ms hold.
+    const uint64_t holdUs =
+        uint64_t(std::min(params_->upmixHoldMs.load(std::memory_order_relaxed), kHoldMaxMs)) * 1000u;
+    uint32_t mask = 0, heard = 0;
     bool any = false;
     for (size_t c = 0; c < meterCh; ++c) {
         const uint32_t spk = matrix_.speakerOf(c);
         const bool isFront = (spk & kMaskStereo) != 0;
         if (pk[c] > kActivityThreshold) {
             any = true;
-            if (isFront || pk[c] > leak) lastActiveUs_[c] = nowUs;
+            if (isFront || pk[c] > leak) {
+                lastActiveUs_[c] = nowUs;
+                heard |= spk;
+            }
         }
-        if (lastActiveUs_[c] != 0 && nowUs - lastActiveUs_[c] < kContentHoldUs) mask |= spk;
+        if (lastActiveUs_[c] != 0 && nowUs - lastActiveUs_[c] < holdUs) mask |= spk;
     }
+    mask |= heard;
     if (any) lastSignalUs_ = nowUs;
+
+    // v1.8.0 steadier layout: keep every channel heard since audio started (a 5.0 source whose
+    // LFE shows up later stays 5.1) until every channel has been silent for layoutResetMs.
+    if (any) {
+        silentSinceUs_ = 0;
+    } else {
+        if (silentSinceUs_ == 0) silentSinceUs_ = nowUs;
+        const uint64_t resetUs =
+            uint64_t(std::min(params_->layoutResetMs.load(std::memory_order_relaxed), kHoldMaxMs)) * 1000u;
+        if (nowUs - silentSinceUs_ >= resetUs) latchedMask_ = 0;
+    }
+    latchedMask_ |= heard;
+    decisionMask_ = mask;
 
     // v1.3.0 native-LFE latch. Uses the input's configured speaker mask (which capture
     // channel IS the LFE), not the active-content layout: a 5.1/7.1 source whose LFE is
@@ -242,7 +265,7 @@ void ProcessingCore::updateContent(size_t frames, uint64_t nowUs) noexcept {
     if (sound) params_->lastSoundUs.store(nowUs, std::memory_order_relaxed);
     if (nativeLfe) params_->lfeInhibited.store(true, std::memory_order_relaxed);
 
-    stats.contentMask.store(mask, std::memory_order_relaxed);
+    stats.contentMask.store(latchedMask_, std::memory_order_relaxed);
     if (matrix_.isStereoEndpoint()) { contentStereo_ = true; return; }
     // Anything beyond FL/FR active within the hold window => multichannel content.
     const bool wasStereo = contentStereo_;
@@ -434,7 +457,7 @@ void ProcessingCore::updateOutputRequest(uint64_t nowUs) noexcept {
     const bool testActive = params_->testSignal.load(std::memory_order_relaxed) != uint32_t(TestSignal::Off);
     const bool gaming = params_->gamingActive.load(std::memory_order_relaxed);
     const bool passthrough = stats.passthrough.load(std::memory_order_relaxed);
-    const uint32_t mask = stats.contentMask.load(std::memory_order_relaxed);
+    const uint32_t mask = decisionMask_;   // v1.8.0: the decision, not the held (latched) layout
 
     uint32_t req = 0;
     auto st = PcmSwitchStatus::NotApplicable;
@@ -597,6 +620,8 @@ void ProcessingCore::processBlock(float* const* planes, bool stereoContent, bool
     // v1.7.0: mid and treble next to bass, replaced by Custom EQ the same way.
     bass_.setMidDb(eqOn ? 0.0f : params_->midDb.load(std::memory_order_relaxed));
     bass_.setTrebleDb(eqOn ? 0.0f : params_->trebleDb.load(std::memory_order_relaxed));
+    // v1.8.0: sub bass (bell at 40 Hz), replaced by Custom EQ the same way.
+    bass_.setSubBassDb(eqOn ? 0.0f : params_->subBassDb.load(std::memory_order_relaxed));
     if (test == TestSignal::Off) bass_.applyBass(planes, kBlockFrames);
 
     // v1.4.0 custom per-channel EQ, on the routed / upmixed output channels (every PCM
@@ -619,7 +644,10 @@ void ProcessingCore::processBlock(float* const* planes, bool stereoContent, bool
 
     // v1.7.0 per-speaker delay (time alignment), on every PCM path incl. test signals so
     // distances can be checked with them. Cross-faded when a value changes.
-    for (size_t c = 0; c < kBusChannels; ++c) delayMs_[c] = params_->delayMs[c].load(std::memory_order_relaxed);
+    // v1.8.0: only while the Speaker delay switch is on; off, every channel crossfades to no delay.
+    const bool delayOn = params_->delayEnabled.load(std::memory_order_relaxed);
+    for (size_t c = 0; c < kBusChannels; ++c)
+        delayMs_[c] = delayOn ? params_->delayMs[c].load(std::memory_order_relaxed) : 0.0f;
     delay_.process(planes, kBlockFrames, delayMs_);
 
     // v1.6.0: which encoder / format this block leaves in, and so whether it has an LFE channel.
@@ -657,12 +685,21 @@ void ProcessingCore::processBlock(float* const* planes, bool stereoContent, bool
     }
     lastNight_ = night;
 
-    // v1.6.0 activation chime: one per request, added to the fronts before the limiter.
+    // v1.6.0 activation chime: one per request, added before the limiter.
     if (const uint32_t req = params_->chimeRequest.load(std::memory_order_relaxed); req != chimeSeen_) {
         chimeSeen_ = req;
-        if (!params_->muteAll.load(std::memory_order_relaxed)) chime_.trigger();
+        if (!params_->muteAll.load(std::memory_order_relaxed))
+            chime_.trigger(clampChimeSound(params_->chimeSound.load(std::memory_order_relaxed)));
     }
-    chime_.mix(planes[FL], planes[FR], kBlockFrames);
+    // v1.8.0: on every speaker at once (the test-sound button too), at the chosen level. The LFE
+    // only with a dedicated subwoofer and when this block carries an LFE channel.
+    if (chime_.active()) {
+        float* const targets[kBusChannels] = {planes[FL], planes[FR], planes[FC],
+                                              cfg_.dedicatedSub && blockLfeOut ? planes[LFE] : nullptr,
+                                              planes[SL], planes[SR]};
+        const float lvl = std::clamp(params_->chimeLevelDb.load(std::memory_order_relaxed), kChimeLevelMinDb, kChimeLevelMaxDb);
+        chime_.mix(targets, kBusChannels, kBlockFrames, (lvl == lvl) ? dbToLin(lvl) : dbToLin(kChimeLevelDefaultDb));
+    }
     stats.chimeActive.store(chime_.active(), std::memory_order_relaxed);
 
     limiter_.process(planes, kBusChannels, kBlockFrames);

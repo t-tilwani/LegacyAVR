@@ -33,7 +33,7 @@ struct EngineConfig {
     float dialogBoost = 0.50f;
     float surroundLevel = 0.8f;
     float surroundDelayMs = 0.0f;
-    float lfeCrossoverHz = 80.0f;
+    float lfeCrossoverHz = 120.0f;  // v1.8.0 new-install default (was 80); a saved file keeps its value
     float lfeLevelDb = 0.0f;
     // v1.2.0
     float bassDb = 0.0f;
@@ -61,6 +61,16 @@ struct EngineConfig {
     float midDb = 0.0f;             // tone controls next to bassDb (replaced by Custom EQ)
     float trebleDb = 0.0f;
     std::array<float, kBusChannels> delayMs{};   // per-speaker delay, 0..30 ms
+    // v1.8.0
+    float subBassDb = 0.0f;         // sub bass bell (40 Hz), replaced by Custom EQ like bassDb
+    bool delayEnabled = false;      // Speaker delay switch. A 1.7 file (no key) with a delay set loads as on.
+    uint32_t upmixHoldMs = 1500;    // upmix delay after the last surround sound, 0..10000 (was fixed 1.5 s)
+    uint32_t layoutResetMs = 0;     // reported layout resets after this much silence, 0..10000
+    uint32_t chimeSound = 0;        // ChimeSound index
+    float chimeLevelDb = -24.0f;    // chime peak per speaker, -48..-6 dBFS
+    // v1.8.0 groundwork for 7.1 Dolby Digital Plus (not available yet - see docs/DD71-PLAN.md).
+    // Nothing reads or writes it from the dashboard; it is always loaded as off.
+    bool expDd71 = false;
 };
 
 // Defaults a file written by an older version implies for keys it does not contain (v1.5.0

@@ -114,6 +114,11 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Cursor" Value="Arrow" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
     <Style TargetType="Button" x:Key="AccentButton" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Background" Value="{StaticResource Brand}" />
@@ -165,6 +170,13 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <!-- v1.8.0: anything that cannot be used looks it - faded, no hand cursor -->
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4" />
+                <Setter Property="Cursor" Value="Arrow" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- Speaker selection chip -->
@@ -188,6 +200,13 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <!-- v1.8.0: anything that cannot be used looks it - faded, no hand cursor -->
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4" />
+                <Setter Property="Cursor" Value="Arrow" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- Segmented selector (Avg / Live / Off): RadioButtons in a shared GroupName -->
@@ -213,6 +232,13 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <!-- v1.8.0: anything that cannot be used looks it - faded, no hand cursor -->
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4" />
+                <Setter Property="Cursor" Value="Arrow" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- Toggle switch (CheckBox) -->
@@ -223,7 +249,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
-                    <StackPanel Orientation="Horizontal" Background="Transparent">
+                    <StackPanel x:Name="root" Orientation="Horizontal" Background="Transparent">
                         <Border x:Name="track" Width="36" Height="20" CornerRadius="10" Background="{StaticResource Surface2}"
                                 BorderBrush="{StaticResource Line}" BorderThickness="1">
                             <Ellipse x:Name="knob" Width="14" Height="14" Fill="{StaticResource TextDim}" HorizontalAlignment="Left" Margin="3,0" />
@@ -237,10 +263,22 @@
                             <Setter TargetName="knob" Property="Fill" Value="White" />
                             <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right" />
                         </Trigger>
+                        <!-- v1.8.0: a switch that cannot be used is grey (even when on) and faded -->
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="track" Property="Background" Value="{StaticResource Surface2}" />
+                            <Setter TargetName="track" Property="BorderBrush" Value="{StaticResource Line}" />
+                            <Setter TargetName="knob" Property="Fill" Value="{StaticResource TextDim}" />
+                            <Setter TargetName="root" Property="Opacity" Value="0.4" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Cursor" Value="Arrow" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- ============================================================ text box -->
@@ -259,6 +297,11 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- v1.5.0: read-only text that can be selected and copied (error banner) -->
@@ -326,6 +369,11 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Cursor" Value="Arrow" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style TargetType="ComboBoxItem">
@@ -368,6 +416,10 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsDragging" Value="True">
                             <Setter TargetName="e" Property="Fill" Value="{StaticResource Accent}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="e" Property="Fill" Value="{StaticResource TextDim}" />
+                            <Setter TargetName="e" Property="Stroke" Value="{StaticResource Line}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -421,6 +473,11 @@
         <Style.Triggers>
             <Trigger Property="Orientation" Value="Vertical">
                 <Setter Property="Template" Value="{StaticResource SliderV}" />
+            </Trigger>
+            <!-- v1.8.0: a slider that cannot be used is clearly faded (its thumb turns grey, see SliderThumb) -->
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.35" />
+                <Setter Property="Cursor" Value="Arrow" />
             </Trigger>
         </Style.Triggers>
     </Style>

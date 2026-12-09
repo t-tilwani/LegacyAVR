@@ -52,6 +52,7 @@ enum TelemetryFlags2 : uint32_t {
     TF2_ExpLfeFold      = 1u << 12,  // v1.6.0: experimental optional LFE fold enabled
     TF2_LfeFolded       = 1u << 13,  // v1.6.0: the source's LFE is being folded into FL/FR right now
     TF2_ChimePlaying    = 1u << 14,  // v1.6.0: the activation chime is being played
+    TF2_Dd71Active      = 1u << 15,  // v1.8.0: RESERVED for 7.1 Dolby Digital Plus (never set yet; docs/DD71-PLAN.md)
 };
 
 #pragma pack(push, 1)

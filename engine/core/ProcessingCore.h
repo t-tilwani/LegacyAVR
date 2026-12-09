@@ -180,6 +180,8 @@ public:
     [[nodiscard]] const SpeakerDelay& speakerDelay() const noexcept { return delay_; }
     [[nodiscard]] bool encoderFiveOpen() const noexcept { return enc5_.isOpen(); }
     [[nodiscard]] const ActivationChime& chime() const noexcept { return chime_; }
+    // v1.8.0: channels used for the stereo / multichannel decision (see decisionMask_).
+    [[nodiscard]] uint32_t decisionMask() const noexcept { return decisionMask_; }
     [[nodiscard]] double resamplerDelayMs() const noexcept { return resampler_.delayMs(); }
     [[nodiscard]] double driftTargetFrames() const noexcept { return drift_.target(); }
     [[nodiscard]] const QueueSizing& sizing() const noexcept { return sizing_; }
@@ -265,6 +267,12 @@ private:
     uint64_t lastSignalUs_ = 0;   // last time any channel carried signal
     uint64_t multiSinceUs_ = 0;   // start of the current multichannel stretch
     uint64_t nowUs_ = 0;          // clock of the current step()
+    // v1.8.0 content detection: decisionMask_ = channels heard within upmixHoldMs (stereo vs
+    // multichannel, Lossless PCM 2.0 switching); latchedMask_ = every channel heard since audio
+    // started, cleared after layoutResetMs of silence (reported layout, LFE status, LFE generation).
+    uint32_t decisionMask_ = 0;
+    uint32_t latchedMask_ = 0;
+    uint64_t silentSinceUs_ = 0;  // start of the current all-silent stretch (0 = sound now)
 };
 
 } // namespace avr

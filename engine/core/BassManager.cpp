@@ -12,6 +12,7 @@ void BassManager::reset() noexcept {
     for (auto& b : shelf_) b.reset();
     for (auto& b : mid_.f) b.reset();
     for (auto& b : treble_.f) b.reset();
+    for (auto& b : sub_.f) b.reset();
     genLp_.reset();
     genGain_ = 0.0f;
     foldLp_.reset();
@@ -37,6 +38,7 @@ void BassManager::setBassDb(float target) noexcept {
 
 void BassManager::setMidDb(float target) noexcept { setTone(mid_, ToneKind::Mid, target); }
 void BassManager::setTrebleDb(float target) noexcept { setTone(treble_, ToneKind::Treble, target); }
+void BassManager::setSubBassDb(float target) noexcept { setTone(sub_, ToneKind::SubBass, target); }
 
 void BassManager::setTone(ToneBand& band, ToneKind kind, float target) noexcept {
     // Same glide as the bass shelf: <= kBassStepDb per block, so big jumps never thump.
@@ -50,9 +52,9 @@ void BassManager::setTone(ToneBand& band, ToneKind kind, float target) noexcept 
         for (auto& b : band.f) b.reset();
         return;
     }
-    const auto c = kind == ToneKind::Mid
-        ? BiquadCoeffs::peaking(double(kBusRate), double(kMidHz), double(db), double(kMidQ))
-        : BiquadCoeffs::highShelf(double(kBusRate), double(kTrebleShelfHz), double(db));
+    const auto c = kind == ToneKind::Mid     ? BiquadCoeffs::peaking(double(kBusRate), double(kMidHz), double(db), double(kMidQ))
+                 : kind == ToneKind::SubBass ? BiquadCoeffs::peaking(double(kBusRate), double(kSubBassHz), double(db), double(kSubBassQ))
+                                             : BiquadCoeffs::highShelf(double(kBusRate), double(kTrebleShelfHz), double(db));
     for (auto& b : band.f) b.set(c);
 }
 
@@ -71,6 +73,7 @@ void BassManager::applyBass(float* const* bus, size_t frames) noexcept {
             shelf_[c].sanitize();
         }
     }
+    applyTone(sub_, bus, frames);
     applyTone(mid_, bus, frames);
     applyTone(treble_, bus, frames);
 }

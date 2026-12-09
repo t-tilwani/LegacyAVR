@@ -2,6 +2,7 @@
 
 #include "WinUtil.h"
 
+#include "../core/Chime.h"
 #include "../core/LiveParams.h"
 #include "../core/Version.h"
 #include "../ipc/ControlProtocol.h"
@@ -74,6 +75,27 @@ bool loadConfig(const std::filesystem::path& file, EngineConfig& cfg) {
         f(std::format("delay{}_ms", c).c_str(), cfg.delayMs[c]);
         cfg.delayMs[c] = std::clamp(cfg.delayMs[c], 0.0f, kDelayMaxMs);
     }
+    // v1.8.0
+    f("sub_bass_db", cfg.subBassDb);
+    cfg.subBassDb = std::clamp(cfg.subBassDb, kBassMinDb, kBassMaxDb);
+    if (kv.contains("delay_enabled")) {
+        b("delay_enabled", cfg.delayEnabled);
+    } else {
+        // A 1.7 file has no switch: keep delays the user already set working.
+        cfg.delayEnabled = std::any_of(cfg.delayMs.begin(), cfg.delayMs.end(), [](float v) { return v > 0.0f; });
+    }
+    auto ms = [&](const char* k, uint32_t& v) {
+        if (auto it = kv.find(k); it != kv.end())
+            if (auto x = ipc::parseInt(it->second); x && *x >= 0) v = uint32_t(std::min<long long>(*x, kHoldMaxMs));
+    };
+    ms("upmix_hold_ms", cfg.upmixHoldMs);
+    ms("layout_reset_ms", cfg.layoutResetMs);
+    if (auto it = kv.find("chime_sound"); it != kv.end())
+        if (auto x = ipc::parseInt(it->second); x && *x >= 0) cfg.chimeSound = uint32_t(clampChimeSound(uint32_t(std::min<long long>(*x, 255))));
+    f("chime_level_db", cfg.chimeLevelDb);
+    cfg.chimeLevelDb = (cfg.chimeLevelDb == cfg.chimeLevelDb) ? std::clamp(cfg.chimeLevelDb, kChimeLevelMinDb, kChimeLevelMaxDb)
+                                                              : kChimeLevelDefaultDb;
+    cfg.expDd71 = false;   // groundwork only: never loaded as on
     cfg.midDb = std::clamp(cfg.midDb, kBassMinDb, kBassMaxDb);
     cfg.trebleDb = std::clamp(cfg.trebleDb, kBassMinDb, kBassMaxDb);
     b("dedicated_sub", cfg.dedicatedSub);
@@ -140,6 +162,12 @@ bool saveConfig(const std::filesystem::path& file, const EngineConfig& cfg) {
         out << "treble_db=" << cfg.trebleDb << '\n';
         out << "upmix_lfe=" << (cfg.upmixLfe ? 1 : 0) << '\n';
         for (size_t c = 0; c < kBusChannels; ++c) out << "delay" << c << "_ms=" << cfg.delayMs[c] << '\n';
+        out << "sub_bass_db=" << cfg.subBassDb << '\n';
+        out << "delay_enabled=" << (cfg.delayEnabled ? 1 : 0) << '\n';
+        out << "upmix_hold_ms=" << cfg.upmixHoldMs << '\n';
+        out << "layout_reset_ms=" << cfg.layoutResetMs << '\n';
+        out << "chime_sound=" << cfg.chimeSound << '\n';
+        out << "chime_level_db=" << cfg.chimeLevelDb << '\n';
         out << "dedicated_sub=" << (cfg.dedicatedSub ? 1 : 0) << '\n';
         out << "lfe_gen=" << ipc::lfeGenToken(cfg.lfeGen) << '\n';
         out << "gaming=" << ipc::gamingToken(cfg.gaming) << '\n';

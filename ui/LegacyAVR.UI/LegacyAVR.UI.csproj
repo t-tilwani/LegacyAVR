@@ -20,7 +20,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- v1.6.0: the LegacyAVR logo icon (Explorer, Start menu, taskbar). Rebuild it with scripts\make-icons.py. -->
     <ApplicationIcon>Assets\LegacyAVR.ico</ApplicationIcon>
-    <Version>1.7.0</Version>
+    <Version>1.8.0</Version>
     <Product>LegacyAVR</Product>
     <Description>LegacyAVR control panel</Description>
     <!-- Same output folder as AVREngine.exe so the UI can launch the engine. -->

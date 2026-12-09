@@ -72,6 +72,14 @@ public sealed record Profile
     public double? TrebleDb { get; init; }
     /// <summary>Per-speaker delay in ms (FL FR C LFE SL SR), 0..30.</summary>
     public double[]? DelaysMs { get; init; }
+    // v1.8.0 - optional as well.
+    public double? SubBassDb { get; init; }
+    /// <summary>The Speaker delay switch (off = no delay, values kept).</summary>
+    public bool? DelaysEnabled { get; init; }
+    /// <summary>Upmix delay after the last surround sound, ms (0..10000).</summary>
+    public int? UpmixHoldMs { get; init; }
+    /// <summary>Reported layout resets after this much silence, ms (0..10000).</summary>
+    public int? LayoutResetMs { get; init; }
 
     /// <summary>True when every setting is stored (anything saved by 1.4).</summary>
     [JsonIgnore]
@@ -313,6 +321,9 @@ public sealed class ProfileStore
         BassDb = p.BassDb is double b ? Math.Clamp(b, -12, 12) : null,
         MidDb = p.MidDb is double md && double.IsFinite(md) ? Math.Clamp(md, -12, 12) : null,
         TrebleDb = p.TrebleDb is double td && double.IsFinite(td) ? Math.Clamp(td, -12, 12) : null,
+        SubBassDb = p.SubBassDb is double sb && double.IsFinite(sb) ? Math.Clamp(sb, -12, 12) : null,
+        UpmixHoldMs = p.UpmixHoldMs is int uh ? Math.Clamp(uh, 0, 10000) : null,
+        LayoutResetMs = p.LayoutResetMs is int lr ? Math.Clamp(lr, 0, 10000) : null,
         DelaysMs = p.DelaysMs is { Length: 6 } dl
             ? dl.Select(v => double.IsFinite(v) ? Math.Clamp(v, 0, FactoryDefaults.SpeakerDelayMaxMs) : 0).ToArray() : null,
         CentreLevel = Clamp01(p.CentreLevel),
@@ -388,6 +399,9 @@ public sealed class ProfileStore
         if (p.BassDb is double bass) c.Add($"SET_BASS {F(Math.Clamp(bass, -12, 12))}");
         if (p.MidDb is double mid) c.Add($"SET_MID {F(Math.Clamp(mid, -12, 12))}");
         if (p.TrebleDb is double treble) c.Add($"SET_TREBLE {F(Math.Clamp(treble, -12, 12))}");
+        if (p.SubBassDb is double subBass) c.Add($"SET_SUBBASS {F(Math.Clamp(subBass, -12, 12))}");
+        if (p.UpmixHoldMs is int hold) c.Add($"SET_UPMIX_HOLD {Math.Clamp(hold, 0, 10000)}");
+        if (p.LayoutResetMs is int layoutReset) c.Add($"SET_LAYOUT_RESET {Math.Clamp(layoutReset, 0, 10000)}");
         if (p.LfeCrossoverHz is double xo) c.Add($"SET_UPMIX_PARAM LFE_XOVER {F(xo)}");
         if (p.LfeLevelDb is double ll) c.Add($"SET_UPMIX_PARAM LFE_LEVEL {F(ll)}");
         if (p.CentreLevel is double ce) c.Add($"SET_UPMIX_PARAM CENTRE {F(ce)}");
@@ -402,6 +416,7 @@ public sealed class ProfileStore
             if (p.Mutes is { Length: 6 }) c.Add($"SET_MUTE {i} {(p.Mutes[i] ? 1 : 0)}");
             if (p.DelaysMs is { Length: 6 }) c.Add($"SET_DELAY {i} {F(Math.Clamp(p.DelaysMs[i], 0, FactoryDefaults.SpeakerDelayMaxMs))}");
         }
+        if (p.DelaysEnabled is bool de) c.Add($"SET_DELAY_ENABLED {(de ? 1 : 0)}");
         if (p.Eq is { } eq)
         {
             var n = EqModel.Normalise(eq);

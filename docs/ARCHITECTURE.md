@@ -394,11 +394,34 @@ are loaded and saved unchanged and simply not honoured while a gate is off. Prof
 The upmixer's own LFE (Dynamic 3.1 / 5.1 with a subwoofer) is part of the selected upmix mode, not
 "generation", and is not gated.
 
+**Content detection (v1.8.0).** `updateContent` keeps two masks. `decisionMask_`: channels heard within
+`LiveParams::upmixHoldMs` (the user's "upmix delay", 0..10 s, default 1.5 s - the former fixed
+`kContentHoldUs`); it decides stereo vs multichannel (`contentStereo_`) and Lossless PCM 2.0 switching.
+`latchedMask_`: every channel heard since audio started, cleared once all channels have been below the
+activity threshold for `layoutResetMs` (0..10 s, default 0); it is what `stats.contentMask` reports, so the
+input readout, LFE status, the 7.1 fold label and LFE generation's "source has its own LFE" test stay steady
+while a source's LFE is merely quiet. Config `upmix_hold_ms`, `layout_reset_ms`; `SET_UPMIX_HOLD`,
+`SET_LAYOUT_RESET`. A source's own LFE is never filtered on any path that does not upmix (test
+`Lfe.SourceLfeIsNotFilteredWhenNotUpmixing`); the LFE crossover only shapes upmixed / generated LFE.
+
+**Activation sound (v1.8.0).** `ActivationChime` holds five normalised tables (`ChimeSound`); the selected one
+is mixed at `chimeLevelDb` (-48..-6, default -24 = the 1.6 level) into every bus plane the block carries -
+the LFE only with a dedicated subwoofer and an LFE in the block. `SET_CHIME_SOUND`, `SET_CHIME_LEVEL`; config
+`chime_sound`, `chime_level_db`. The dashboard's Test sound button sends `PLAY_CHIME`.
+
+**7.1 Dolby Digital Plus groundwork (v1.8.0).** See `docs/DD71-PLAN.md`: `core/Eac3Frame` (sync-frame header
+reader), `iecPackEac3Frames` (core + dependent frame in one E-AC-3 burst), a reserved `SET_EXP_DD71` (always
+ERR), `EngineConfig::expDd71` (always off), `TF2_Dd71Active` (bit 15, never set) and `dd71_available=0` in
+`GET_STATE`. None of it is used by the audio path.
+
 **Tone, speaker delay (v1.7.0).** `BassManager` adds Mid (RBJ peaking, 1 kHz, Q 0.7) and Treble (RBJ high
 shelf, 8 kHz) to the bass shelf, each ±12 dB with the same per-block glide; all three glide to 0 dB while
 Custom EQ is on (config `mid_db`, `treble_db`; `SET_MID`, `SET_TREBLE`). `core/SpeakerDelay` delays each bus
 channel by 0-30 ms (`delay{c}_ms`, `SET_DELAY ch ms`) with a preallocated 4096-sample ring per channel, after
-the channel gains; a change crossfades over one block, so it is click-free and never allocates. The default
+the channel gains; a change crossfades over one block, so it is click-free and never allocates. v1.8.0:
+`LiveParams::delayEnabled` (`SET_DELAY_ENABLED`, `delay_enabled`, default off; a 1.7 file without the key
+and with a delay set loads as on) - off feeds 0 ms to every channel. Sub bass: RBJ bell at 40 Hz, Q 1.0
+(`SET_SUBBASS`, `sub_bass_db`), same glide and Custom-EQ rule as the other tone controls. The default
 upmix values changed to centre 0.40, dialogue 0.50, surround delay 0 ms, LFE level 0 dB (crossover 80 Hz).
 
 **Activation chime (v1.6.0).** `core/Chime` synthesises a 0.9 s two-note cue (880 Hz then 1318.5 Hz, 4 ms
@@ -507,6 +530,10 @@ SET_MID 2, SET_TREBLE -1.5 -> OK / END          (v1.7: tone, -12..12 dB; live, g
 SET_UPMIX_LFE 0          -> OK / END            (v1.7: Dynamic upmix without its LFE -> 3.0 / 5.0; live)
 SET_DELAY 4 12.5         -> OK / END            (v1.7: speaker delay, channel 0-5, 0..30 ms; live, crossfaded)
 SET_BUFFER_MS 3          -> OK / END            (v1.7: 0 = automatic or 1..200, used as chosen)
+SET_SUBBASS 3, SET_DELAY_ENABLED 1               (v1.8: sub-bass tone, speaker-delay switch; live)
+SET_UPMIX_HOLD 1500, SET_LAYOUT_RESET 0          (v1.8: content-detection timers in ms, 0..10000; live)
+SET_CHIME_SOUND 2, SET_CHIME_LEVEL -18           (v1.8: activation sound and its level)
+SET_EXP_DD71 1           -> ERR not available     (v1.8: reserved for 7.1 Dolby Digital Plus)
 GAME_DETECTED 1 "game"   -> OK / END            (v1.2: dashboard heartbeat, expires after 6 s)
 SET_GAME_LFE 1           -> OK / END            (v1.3: force LFE generation while game mode is active; live)
 SET_LFE_RESET 30         -> OK 30 / END         (native-LFE latch silence interval; v1.4: whole seconds 1-300, else ERR)
@@ -598,7 +625,11 @@ boosts cannot clip; the safety limiter stays. Audition (`auditionChannel`) mutes
   required PCM 2.0 fold, and the chime (one cue per request, mute suppression, waveform level and silent end).
   v1.7.0 adds: shared defaults, the upmix LFE switch (5.1 → 5.0 and 3.1 → 3.0 live, multichannel sources
   unaffected), fixed margins below the floor, Mid / Treble shapes and their Custom EQ hand-over, speaker delay
-  (one channel delayed, crossfaded changes, levels unchanged) and the new config keys and commands. A failed run now lists the failing tests by name at the
+  (one channel delayed, crossfaded changes, levels unchanged) and the new config keys and commands.
+  v1.8.0 adds: the held layout and its reset delay, the user-controlled upmix delay, the source LFE passing
+  unfiltered, the speaker-delay switch, sub bass (shape, glide, Custom EQ), every chime sound and its level on
+  every speaker (no LFE without a subwoofer), config persistence and 1.7 migration, and the 7.1 groundwork
+  (header reader against hand-built and FFmpeg frames, burst packer + detector round trip). A failed run now lists the failing tests by name at the
   end, and `build.ps1` repeats them in its error message.
 * `LegacyAVR.Tests.exe --latency`: per-margin latency table (section 6.2).
 * `LegacyAVR.Tests.exe --bench`: 60 s of audio per scenario, prints µs per 1536-frame block and
@@ -612,7 +643,9 @@ boosts cannot clip; the safety limiter stays. Audition (`auditionChannel`) mutes
   v1.7.0 (`V17Tests.cs`): new defaults (engine and dashboard), profile fields and old profiles, 1 ms margin
   options and the below-floor warning, speaker delay rounding, hotkey parsing / duplicates / off state,
   profile cycling, update-check parsing, the EQ card, the upmix LFE switch position, the header logo and the
-  red LFE status.
+  red LFE status. v1.8.0 (`V18Tests.cs`): defaults (dashboard and engine), profile fields, EQ range labels, the
+  upmix LFE / slider visibility rules, the speaker-delay switch, the footer Test sound button, the disabled look
+  of every control style, Settings Guide entries, new commands, and that the 7.1 groundwork stays invisible.
 
 ---
 

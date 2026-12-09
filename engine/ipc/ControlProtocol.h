@@ -34,6 +34,18 @@
 //   SET_UPMIX_LFE 0|1                     the Dynamic 3.1 / 5.1 upmix creates an LFE (1) or
 //                                         is sent as 3.0 / 5.0 (0); live              (v1.7.0)
 //   SET_DELAY <channel 0-5> <ms>          per-speaker delay (time alignment), 0..30 ms (v1.7.0)
+//   SET_DELAY_ENABLED 0|1                 Speaker delay switch; off = no delay on any channel,
+//                                         the saved values are kept                    (v1.8.0)
+//   SET_SUBBASS <dB>                      40 Hz sub-bass bell on every channel, -12..+12;
+//                                         replaced by Custom EQ like Bass              (v1.8.0)
+//   SET_UPMIX_HOLD <ms>                   upmix delay: how long after the last surround sound
+//                                         a source still counts as multichannel, 0..10000 (v1.8.0)
+//   SET_LAYOUT_RESET <ms>                 the reported layout keeps every channel heard until
+//                                         all channels were silent this long, 0..10000  (v1.8.0)
+//   SET_CHIME_SOUND <index>               activation sound (core/Chime.h ChimeSound)   (v1.8.0)
+//   SET_CHIME_LEVEL <dB>                  activation sound peak per speaker, -48..-6   (v1.8.0)
+//   SET_EXP_DD71 0|1                      reserved for 7.1 Dolby Digital Plus; always
+//                                         ERR "not available in this build"            (v1.8.0)
 //   SET_SUB 0|1                           dedicated subwoofer active (1) / inactive (0) (v1.2.0)
 //   SET_LFE_GEN OFF|AUTO|ALWAYS           5.0 -> 5.1 LFE generation                   (v1.2.0)
 //                                         (v1.5.0: only with a dedicated subwoofer)
@@ -85,6 +97,7 @@ enum class Cmd {
     SetBass, SetSub, SetLfeGen, SetGaming, GameDetected, SetGameLfe, SetLfeReset, SetLfeFold,
     SetExpLfeGen, SetExpLfeFold, PlayChime,
     SetMid, SetTreble, SetUpmixLfe, SetDelay,
+    SetDelayEnabled, SetSubBass, SetUpmixHold, SetLayoutReset, SetChimeSound, SetChimeLevel, SetExpDd71,
     SetEq, SetEqChannel, SetEqBand, ResetEqChannel, SetAudition,
 };
 

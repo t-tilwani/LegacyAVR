@@ -1,4 +1,4 @@
-// LegacyAVR - product version (v1.6.0; 1.7.0).
+// LegacyAVR - product version (v1.6.0; 1.7.0; 1.8.0).
 //
 // Bump together with CMakeLists.txt (project VERSION), engine/app/AVREngine/AVREngine.rc,
 // vcpkg.json, ui/LegacyAVR.UI/LegacyAVR.UI.csproj and app.manifest. The UI test
@@ -10,6 +10,6 @@
 
 namespace avr {
 
-inline constexpr const char* kVersionString = "1.7.0";
+inline constexpr const char* kVersionString = "1.8.0";
 
 } // namespace avr

@@ -44,6 +44,14 @@ enum class IecType : uint16_t {
 size_t iecPackBurst(IecType type, const uint8_t* frame, size_t frameBytes,
                     uint8_t* out, size_t outCapacity, uint8_t bsmod = 0) noexcept;
 
+// v1.8.0 groundwork for 7.1 Dolby Digital Plus (not used by the audio path yet; see
+// docs/DD71-PLAN.md). Packs the sync frames that together cover one 1536-sample period - the
+// independent frame followed by its dependent frame(s) - back to back into ONE E-AC-3 burst
+// (Pd = total bytes). Every frame must be a whole number of 16-bit words. Returns the bytes
+// written (the full 24576-byte period) or 0 if they cannot fit or `count` is 0.
+size_t iecPackEac3Frames(const uint8_t* const* frames, const size_t* frameBytes, size_t count,
+                         uint8_t* out, size_t outCapacity) noexcept;
+
 class Iec61937Detector {
 public:
     void reset() noexcept;

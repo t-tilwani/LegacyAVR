@@ -53,6 +53,7 @@
     <ClInclude Include="core\Chime.h" />
     <ClInclude Include="core\Version.h" />
     <ClInclude Include="core\SpeakerDelay.h" />
+    <ClInclude Include="core\Eac3Frame.h" />
     <ClInclude Include="core\StatusText.h" />
     <ClInclude Include="core\SpscRing.h" />
     <ClInclude Include="core\TestSignals.h" />
@@ -70,6 +71,7 @@
     <ClCompile Include="core\Resampler.cpp" />
     <ClCompile Include="core\Chime.cpp" />
     <ClCompile Include="core\SpeakerDelay.cpp" />
+    <ClCompile Include="core\Eac3Frame.cpp" />
     <ClCompile Include="core\StatusText.cpp" />
     <ClCompile Include="core\TestSignals.cpp" />
     <ClCompile Include="core\Upmixer.cpp" />
